@@ -34,6 +34,9 @@ const { prismaMock } = vi.hoisted(() => {
     shoppingPackage: {
       findMany: vi.fn(),
     },
+    freezerIngredient: {
+      findMany: vi.fn(),
+    },
     $queryRaw: vi.fn(),
     $executeRaw: vi.fn(),
     $transaction: vi.fn(),
@@ -127,6 +130,7 @@ beforeEach(() => {
   prismaMock.weekPlan.updateMany.mockResolvedValue({ count: 0 });
   prismaMock.$queryRaw.mockResolvedValue([]);
   prismaMock.household.findUnique.mockResolvedValue({ servings: null });
+  prismaMock.freezerIngredient.findMany.mockResolvedValue([]);
 });
 
 afterEach(() => {
@@ -257,6 +261,55 @@ describe("planner.shoppingList", () => {
     expect(
       result.plannedDays.find((day) => day.entryType === "TAKEAWAY"),
     ).toMatchObject({ recipeName: null });
+  });
+
+  it("marks the ingredients the household has in the freezer", async () => {
+    prismaMock.weekPlan.findMany.mockResolvedValueOnce([
+      {
+        weekStart: WEEK_START,
+        entries: [
+          {
+            dayIndex: 0,
+            entryType: "RECIPE",
+            recipe: makeRecipe("r1", "Grøt", [
+              makeIngredient({
+                ingredientId: LOK_ID,
+                name: "Havregryn",
+                unit: "dl",
+                quantity: 2,
+              }),
+              makeIngredient({
+                ingredientId: PASTA_ID,
+                name: "Pasta",
+                unit: "g",
+                quantity: 400,
+              }),
+            ]),
+          },
+        ],
+      },
+    ]);
+    prismaMock.shoppingState.findMany.mockResolvedValueOnce([]);
+    prismaMock.extraShoppingItem.findMany.mockResolvedValueOnce([]);
+    prismaMock.freezerIngredient.findMany.mockResolvedValueOnce([
+      { ingredientId: PASTA_ID, quantity: 3, note: "500 g poser" },
+    ]);
+
+    const result = await createCaller().shoppingList({ weekStart: WEEK_ISO });
+
+    expect(prismaMock.freezerIngredient.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          householdId: HOUSEHOLD_ID,
+          ingredientId: { in: expect.arrayContaining([LOK_ID, PASTA_ID]) },
+        },
+      }),
+    );
+    const byId = Object.fromEntries(
+      result.items.map((item) => [item.ingredientId, item]),
+    );
+    expect(byId[PASTA_ID]?.inFreezer).toEqual({ quantity: 3, note: "500 g poser" });
+    expect(byId[LOK_ID]?.inFreezer).toBeNull();
   });
 
   it("formats day labels in UTC regardless of server timezone", async () => {

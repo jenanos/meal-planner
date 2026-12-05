@@ -258,18 +258,19 @@ model Household {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  members          HouseholdMember[]
-  invitations      HouseholdInvitation[]
-  weekPlans        WeekPlan[]
-  weekIndices      WeekIndex[]
-  shoppingStates   ShoppingState[]
-  extraCatalog     ExtraItemCatalog[]
-  extraItems       ExtraShoppingItem[]
-  shoppingDeals    ShoppingDeal[]
-  dealWatchItems   DealWatchItem[]
-  shoppingStores   ShoppingStore[]
-  shoppingPackages ShoppingPackage[]
-  freezerItems     FreezerItem[]
+  members            HouseholdMember[]
+  invitations        HouseholdInvitation[]
+  weekPlans          WeekPlan[]
+  weekIndices        WeekIndex[]
+  shoppingStates     ShoppingState[]
+  extraCatalog       ExtraItemCatalog[]
+  extraItems         ExtraShoppingItem[]
+  shoppingDeals      ShoppingDeal[]
+  dealWatchItems     DealWatchItem[]
+  shoppingStores     ShoppingStore[]
+  shoppingPackages   ShoppingPackage[]
+  freezerItems       FreezerItem[]
+  freezerIngredients FreezerIngredient[]
 }
 
 model HouseholdMember {
@@ -359,6 +360,7 @@ model Ingredient {
 
   recipes      RecipeIngredient[]
   packageItems ShoppingPackageItem[]
+  freezerItems FreezerIngredient[]
 
   @@index([category])
 }
@@ -605,4 +607,26 @@ model FreezerItem {
   household Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
 
   @@unique([recipeId, householdId])
+}
+
+// Raw ingredients in the freezer, e.g. ten packs of minced meat. Counted in
+// whole pieces or packs, which is how things go into a freezer; the recipe's
+// own unit (grams, dl) is left alone.
+model FreezerIngredient {
+  id           String    @id @default(uuid()) @db.Uuid
+  ingredientId String    @db.Uuid
+  householdId  String    @db.Uuid
+  quantity     Int       @default(1)
+  // Free text, e.g. "400 g pakker".
+  note         String?
+  frozenAt     DateTime  @default(now())
+  expiresAt    DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  ingredient Ingredient @relation(fields: [ingredientId], references: [id], onDelete: Cascade)
+  household  Household  @relation(fields: [householdId], references: [id], onDelete: Cascade)
+
+  @@unique([ingredientId, householdId])
+  @@index([householdId])
 }

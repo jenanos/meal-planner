@@ -2,8 +2,15 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { trpc } from "../../lib/trpcClient";
-import { Button, Input, ScrollArea } from "@repo/ui";
+import { Button, Input, ScrollArea, cn } from "@repo/ui";
+import { Snowflake } from "lucide-react";
+import { ingredientCategoryLabel } from "../../lib/shopping";
+import {
+  useFreezerIngredients,
+  type FreezerIngredient,
+} from "../../lib/use-freezer-ingredients";
 import { CategoryEmoji } from "../components/CategoryEmoji";
+import { FreezerStepper } from "../components/FreezerStepper";
 
 type FreezerListItem = {
   id: string;
@@ -53,6 +60,7 @@ export default function FreezerPage() {
     onSuccess: () => utils.freezer.list.invalidate(),
   });
 
+  const freezerIngredients = useFreezerIngredients();
   const [showAddDialog, setShowAddDialog] = useState(false);
   const [editingDatesFor, setEditingDatesFor] = useState<string | null>(null);
 
@@ -73,7 +81,9 @@ export default function FreezerPage() {
         <div>
           <h1 className="text-xl font-bold">Fryseren</h1>
           <p className="text-sm text-muted-foreground">
-            {items.length} oppskrifter, {totalPortions} porsjoner totalt
+            {items.length} oppskrifter, {totalPortions} porsjoner
+            {freezerIngredients.items.length > 0 &&
+              `, ${freezerIngredients.items.length} ${freezerIngredients.items.length === 1 ? "ingrediens" : "ingredienser"}`}
             {expiredCount > 0 && (
               <span className="text-red-600 ml-2">
                 ({expiredCount} utgått)
@@ -84,13 +94,16 @@ export default function FreezerPage() {
         <Button onClick={() => setShowAddDialog(true)}>Legg til</Button>
       </div>
 
+      <h2 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">
+        Middager
+      </h2>
       {freezerQuery.isLoading ? (
         <p className="text-center text-muted-foreground py-8">
           Laster fryserinnhold...
         </p>
       ) : items.length === 0 ? (
-        <p className="text-center text-muted-foreground py-8">
-          Fryseren er tom. Trykk &quot;Legg til&quot; for å legge til måltider.
+        <p className="text-center text-muted-foreground py-4">
+          Ingen middager i fryseren. Trykk &quot;Legg til&quot; for å legge til måltider.
         </p>
       ) : (
         <div className="space-y-2">
@@ -184,12 +197,16 @@ export default function FreezerPage() {
         </div>
       )}
 
+      <FreezerIngredientSection freezer={freezerIngredients} />
+
       {showAddDialog && (
         <AddFreezerItemDialog
           existingRecipeIds={new Set(items.map((i) => i.recipeId))}
+          existingIngredientIds={new Set(freezerIngredients.byIngredientId.keys())}
           onAdd={(recipeId) => {
             incrementMutation.mutate({ recipeId });
           }}
+          onAddIngredient={(ingredient) => freezerIngredients.adjust(ingredient, 1)}
           onClose={() => setShowAddDialog(false)}
         />
       )}
@@ -243,15 +260,171 @@ function DateEditor({
   );
 }
 
+function FreezerIngredientSection({
+  freezer,
+}: {
+  freezer: ReturnType<typeof useFreezerIngredients>;
+}) {
+  const [editingNoteFor, setEditingNoteFor] = useState<string | null>(null);
+
+  return (
+    <section className="space-y-2" aria-labelledby="freezer-ingredients">
+      <h2
+        id="freezer-ingredients"
+        className="text-sm font-semibold uppercase tracking-wider text-muted-foreground"
+      >
+        Ingredienser
+      </h2>
+      {freezer.isLoading ? null : freezer.items.length === 0 ? (
+        <p className="text-center text-muted-foreground py-4 text-sm">
+          Ingen ingredienser i fryseren. Legg inn råvarer som kjøttdeig eller fisk med
+          &quot;Legg til&quot;, eller med snøfnugget på ingredienssiden.
+        </p>
+      ) : (
+        <ul className="space-y-2">
+          {freezer.items.map((item) => (
+            <li key={item.ingredientId} className="rounded-lg border border-cyan-200/70 bg-card p-3">
+              <div className="flex items-center gap-3">
+                <Snowflake className="size-5 shrink-0 text-cyan-600" aria-hidden="true" />
+                <button
+                  type="button"
+                  className="min-w-0 flex-1 text-left"
+                  onClick={() =>
+                    setEditingNoteFor(editingNoteFor === item.ingredientId ? null : item.ingredientId)
+                  }
+                  aria-expanded={editingNoteFor === item.ingredientId}
+                >
+                  <span className="block truncate font-medium">{item.name}</span>
+                  <span className="block truncate text-xs text-muted-foreground">
+                    {[
+                      item.note,
+                      ingredientCategoryLabel(item.category),
+                      `Frosset ${formatDate(item.frozenAt)}`,
+                      item.expiresAt ? `Utløper ${formatDate(item.expiresAt)}` : null,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </span>
+                </button>
+                <FreezerStepper
+                  name={item.name}
+                  count={item.quantity}
+                  onChange={(delta) =>
+                    freezer.adjust({ id: item.ingredientId, name: item.name }, delta)
+                  }
+                />
+              </div>
+              {editingNoteFor === item.ingredientId && (
+                <IngredientDetailsEditor
+                  item={item}
+                  onSave={(changes) => {
+                    freezer.set({ ingredientId: item.ingredientId, quantity: item.quantity, ...changes });
+                    setEditingNoteFor(null);
+                  }}
+                  onRemove={() => {
+                    freezer.set({ ingredientId: item.ingredientId, quantity: 0 });
+                    setEditingNoteFor(null);
+                  }}
+                  onCancel={() => setEditingNoteFor(null)}
+                />
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function IngredientDetailsEditor({
+  item,
+  onSave,
+  onRemove,
+  onCancel,
+}: {
+  item: FreezerIngredient;
+  onSave: (changes: { note: string | null; frozenAt: string; expiresAt: string | null }) => void;
+  onRemove: () => void;
+  onCancel: () => void;
+}) {
+  const [note, setNote] = useState(item.note ?? "");
+  const [frozenAt, setFrozenAt] = useState(toInputDate(item.frozenAt));
+  const [expiresAt, setExpiresAt] = useState(item.expiresAt ? toInputDate(item.expiresAt) : "");
+
+  return (
+    <div className="mt-2 space-y-2 border-t pt-2">
+      <Input
+        value={note}
+        onChange={(e) => setNote(e.target.value)}
+        placeholder="Merknad, f.eks. 400 g pakker"
+        maxLength={200}
+        aria-label="Merknad"
+      />
+      <div className="flex flex-wrap items-end gap-3">
+        <div className="space-y-1">
+          <label className="text-xs text-muted-foreground">Frosset dato</label>
+          <input
+            type="date"
+            className="block rounded border px-2 py-1 text-sm"
+            value={frozenAt}
+            onChange={(e) => setFrozenAt(e.target.value)}
+          />
+        </div>
+        <div className="space-y-1">
+          <label className="text-xs text-muted-foreground">Utløpsdato (valgfri)</label>
+          <input
+            type="date"
+            className="block rounded border px-2 py-1 text-sm"
+            value={expiresAt}
+            onChange={(e) => setExpiresAt(e.target.value)}
+          />
+        </div>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <Button
+          size="sm"
+          onClick={() =>
+            onSave({
+              note: note.trim() || null,
+              frozenAt: new Date(frozenAt || item.frozenAt).toISOString(),
+              expiresAt: expiresAt ? new Date(expiresAt).toISOString() : null,
+            })
+          }
+        >
+          Lagre
+        </Button>
+        <Button size="sm" variant="ghost" onClick={onCancel}>
+          Avbryt
+        </Button>
+        <Button
+          size="sm"
+          variant="ghost"
+          className="ml-auto text-red-600 hover:bg-red-50 hover:text-red-700"
+          onClick={onRemove}
+        >
+          Fjern fra fryseren
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+type AddKind = "recipe" | "ingredient";
+
 function AddFreezerItemDialog({
   existingRecipeIds,
+  existingIngredientIds,
   onAdd,
+  onAddIngredient,
   onClose,
 }: {
   existingRecipeIds: Set<string>;
+  existingIngredientIds: Set<string>;
   onAdd: (recipeId: string) => void;
+  onAddIngredient: (ingredient: { id: string; name: string; unit?: string | null; category?: string }) => void;
   onClose: () => void;
 }) {
+  const [kind, setKind] = useState<AddKind>("recipe");
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
 
@@ -261,20 +434,57 @@ function AddFreezerItemDialog({
     return () => clearTimeout(timeout);
   }, [search]);
 
-  const recipesQuery = trpc.recipe.list.useQuery({
-    search: debouncedSearch || undefined,
-    pageSize: 100,
+  const recipesQuery = trpc.recipe.list.useQuery(
+    {
+      search: debouncedSearch || undefined,
+      pageSize: 100,
+    },
+    { enabled: kind === "recipe" },
+  );
+  const ingredientsQuery = trpc.ingredient.list.useQuery(undefined, {
+    enabled: kind === "ingredient",
   });
 
   const recipes = recipesQuery.data?.items ?? [];
+  const ingredients = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    return (ingredientsQuery.data ?? [])
+      .filter((ingredient) => !term || ingredient.name.toLowerCase().includes(term))
+      .sort((a, b) => a.name.localeCompare(b.name, "nb", { sensitivity: "base" }))
+      .slice(0, 100);
+  }, [ingredientsQuery.data, search]);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
       <div className="bg-background rounded-lg shadow-xl w-full max-w-md mx-4 flex flex-col max-h-[80vh]">
         <div className="p-4 border-b">
           <h2 className="text-lg font-semibold">Legg til i fryseren</h2>
+          <div role="tablist" className="mt-2 grid grid-cols-2 gap-1 rounded-full bg-muted p-1 text-sm">
+            {(
+              [
+                { value: "recipe", label: "Middag" },
+                { value: "ingredient", label: "Ingrediens" },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.value}
+                type="button"
+                role="tab"
+                aria-selected={kind === tab.value}
+                className={cn(
+                  "h-9 rounded-full font-medium transition-colors",
+                  kind === tab.value
+                    ? "bg-background shadow-sm"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+                onClick={() => setKind(tab.value)}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
           <Input
-            placeholder="Søk etter oppskrifter..."
+            placeholder={kind === "recipe" ? "Søk etter oppskrifter..." : "Søk etter ingredienser..."}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="mt-2"
@@ -283,7 +493,38 @@ function AddFreezerItemDialog({
         </div>
         <ScrollArea className="flex-1 min-h-0" viewportClassName="[&>div]:block!">
           <div className="p-4 space-y-2">
-            {recipesQuery.isLoading ? (
+            {kind === "ingredient" ? (
+              ingredientsQuery.isLoading ? (
+                <p className="text-center text-muted-foreground py-4">Laster...</p>
+              ) : ingredients.length === 0 ? (
+                <p className="text-center text-muted-foreground py-4">
+                  Ingen ingredienser funnet
+                </p>
+              ) : (
+                ingredients.map((ingredient) => (
+                  <button
+                    key={ingredient.id}
+                    type="button"
+                    className="w-full flex items-center gap-3 p-3 rounded-lg bg-accent/50 hover:bg-accent transition-colors text-left"
+                    onClick={() => {
+                      onAddIngredient(ingredient);
+                      onClose();
+                    }}
+                  >
+                    <div className="flex-1 min-w-0">
+                      <div className="font-medium truncate">{ingredient.name}</div>
+                      <div className="text-xs text-muted-foreground">
+                        {ingredientCategoryLabel(ingredient.category)}
+                        {existingIngredientIds.has(ingredient.id) && (
+                          <span className="text-cyan-600"> · Allerede i fryseren</span>
+                        )}
+                      </div>
+                    </div>
+                    <Snowflake className="size-4 shrink-0 text-cyan-600" aria-hidden="true" />
+                  </button>
+                ))
+              )
+            ) : recipesQuery.isLoading ? (
               <p className="text-center text-muted-foreground py-4">
                 Laster...
               </p>

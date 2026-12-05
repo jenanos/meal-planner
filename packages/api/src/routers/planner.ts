@@ -1809,6 +1809,24 @@ export const plannerRouter = router({
         }
       }
 
+      // Ingredients the household already has in the freezer, so the list can
+      // say they may not need buying.
+      const listedIngredientIds = [
+        ...new Set(Array.from(map.values(), (item) => item.ingredientId)),
+      ];
+      const freezerStock = listedIngredientIds.length
+        ? await prisma.freezerIngredient.findMany({
+          where: { householdId, ingredientId: { in: listedIngredientIds } },
+          select: { ingredientId: true, quantity: true, note: true },
+        })
+        : [];
+      const freezerByIngredient = new Map(
+        freezerStock.map((stock) => [
+          stock.ingredientId,
+          { quantity: stock.quantity, note: stock.note ?? null },
+        ]),
+      );
+
       // Build a list of all planned days (recipe or takeaway) so the client
       // can show them even when a recipe has zero ingredients.
       const plannedDays: {
@@ -1911,6 +1929,8 @@ export const plannerRouter = router({
             occurrences,
             checked: isItemChecked,
             isPantryItem: item.isPantryItem,
+            // Whole pieces or packs of this ingredient in the freezer.
+            inFreezer: freezerByIngredient.get(item.ingredientId) ?? null,
             firstCheckedOccurrences,
           };
         })

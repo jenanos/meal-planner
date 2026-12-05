@@ -10,6 +10,7 @@ import {
     Input,
     ScrollArea,
 } from "@repo/ui";
+import { Snowflake } from "lucide-react";
 import { trpc } from "../../../lib/trpcClient";
 import type { DayName, RecipeDTO, WeekEntry } from "../types";
 import { CategoryEmoji } from "../../components/CategoryEmoji";
@@ -96,6 +97,13 @@ export function RecipePickerModal({
     });
     const freezerItems: FreezerListItem[] = freezerQuery.data ?? [];
 
+    // Recipes that use ingredients from the freezer, best match first.
+    const freezerMatchesQuery = trpc.freezer.recipeMatches.useQuery(
+        { limit: 50 },
+        { enabled: open },
+    );
+    const freezerMatches = freezerMatchesQuery.data ?? [];
+
     const currentRecipe = currentEntry?.type === "RECIPE" ? currentEntry.recipe : (currentEntry?.type === "FREEZER" ? currentEntry.recipe : null);
     const isTakeaway = currentEntry?.type === "TAKEAWAY";
     const isFreezer = currentEntry?.type === "FREEZER";
@@ -170,7 +178,9 @@ export function RecipePickerModal({
         { value: "frequent", label: "Ofte brukt" },
         { value: "longGap", label: "Lenge siden" },
         { value: "all", label: "Alle oppskrifter" },
-        ...(freezerItems.length > 0 ? [{ value: "freezer" as TabValue, label: `Fryseren (${freezerItems.length})` }] : []),
+        ...(freezerItems.length > 0 || freezerMatches.length > 0
+            ? [{ value: "freezer" as TabValue, label: `Fryseren (${freezerItems.length + freezerMatches.length})` }]
+            : []),
     ];
 
     return (
@@ -266,12 +276,18 @@ export function RecipePickerModal({
                 <ScrollArea className="flex-1 min-h-0" viewportClassName="[&>div]:block!">
                     <div className="p-4 space-y-2">
                         {activeTab === "freezer" ? (
-                            freezerItems.length === 0 ? (
+                            freezerItems.length === 0 && freezerMatches.length === 0 ? (
                                 <p className="text-center text-muted-foreground py-8">
                                     Fryseren er tom
                                 </p>
                             ) : (
-                                freezerItems.map((item) => (
+                                <>
+                                {freezerItems.length > 0 && (
+                                    <h3 className="pt-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                                        Ferdige middager
+                                    </h3>
+                                )}
+                                {freezerItems.map((item) => (
                                     <button
                                         key={item.recipeId}
                                         type="button"
@@ -292,7 +308,46 @@ export function RecipePickerModal({
                                             <CategoryEmoji category={item.recipeCategory as any} />
                                         )}
                                     </button>
-                                ))
+                                ))}
+                                {freezerMatches.length > 0 && (
+                                    <h3 className="pt-3 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                                        Med ingredienser fra fryseren
+                                    </h3>
+                                )}
+                                {freezerMatches.map((match) => (
+                                    <button
+                                        key={match.recipe.id}
+                                        type="button"
+                                        className="w-full flex items-center gap-3 p-3 rounded-lg bg-accent/50 hover:bg-accent transition-colors text-left"
+                                        onClick={() => handleSelectRecipe(match.recipe as unknown as RecipeDTO)}
+                                    >
+                                        <div className="flex-1 min-w-0">
+                                            <div className="font-medium truncate">{match.recipe.name}</div>
+                                            <div className="mt-1 flex flex-wrap gap-1">
+                                                {match.freezerIngredients.map((ingredient) => (
+                                                    <span
+                                                        key={ingredient.ingredientId}
+                                                        className={`inline-flex items-center gap-1 rounded-full px-2 py-px text-[11px] font-medium ${ingredient.isMain
+                                                            ? "bg-cyan-600 text-white"
+                                                            : "bg-cyan-100 text-cyan-900"
+                                                            }`}
+                                                    >
+                                                        <Snowflake className="size-3" aria-hidden="true" />
+                                                        {ingredient.name}
+                                                        <span className="opacity-75">({ingredient.quantity})</span>
+                                                    </span>
+                                                ))}
+                                            </div>
+                                            <div className="mt-0.5 text-xs text-muted-foreground">
+                                                {match.matchCount} av {match.ingredientCount} ingredienser i fryseren
+                                            </div>
+                                        </div>
+                                        {match.recipe.category && (
+                                            <CategoryEmoji category={match.recipe.category as any} />
+                                        )}
+                                    </button>
+                                ))}
+                                </>
                             )
                         ) : activeTab === "all" && allRecipesQuery.isLoading ? (
                             <p className="text-center text-muted-foreground py-8">Laster oppskrifter...</p>

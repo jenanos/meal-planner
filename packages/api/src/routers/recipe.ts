@@ -4,7 +4,7 @@ import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { RecipeCreate, RecipeListQuery, RecipeUpdate, Category } from "../schemas.js";
 
-function toDTO(r: any) {
+export function toRecipeDTO(r: any) {
   return {
     id: r.id,
     name: r.name,
@@ -52,7 +52,7 @@ export const recipeRouter = router({
           include: { ingredients: { include: { ingredient: true } } },
         }),
       ]);
-      return { total, page, pageSize, items: items.map(toDTO) };
+      return { total, page, pageSize, items: items.map(toRecipeDTO) };
     }),
 
   getById: protectedProcedure
@@ -63,7 +63,7 @@ export const recipeRouter = router({
         include: { ingredients: { include: { ingredient: true } } },
       });
       if (!r) throw new TRPCError({ code: "NOT_FOUND", message: "Recipe not found" });
-      return toDTO(r);
+      return toRecipeDTO(r);
     }),
 
   create: protectedProcedure
@@ -89,7 +89,7 @@ export const recipeRouter = router({
           },
           include: { ingredients: { include: { ingredient: true } } },
         });
-        return toDTO(created);
+        return toRecipeDTO(created);
       } catch (e: any) {
         throw new TRPCError({ code: "BAD_REQUEST", message: e?.message ?? "Create failed" });
       }
@@ -131,7 +131,7 @@ export const recipeRouter = router({
         data,
         include: { ingredients: { include: { ingredient: true } } },
       });
-      return toDTO(updated);
+      return toRecipeDTO(updated);
     }),
 
   delete: protectedProcedure

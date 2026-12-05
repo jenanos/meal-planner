@@ -43,6 +43,7 @@ beforeAll(async () => {
           return { role: ROLES[userId] };
         },
         "freezer.list": () => [],
+        "freezer.ingredientList": () => [],
       }).api,
   });
   http = createServer(app);
@@ -146,6 +147,8 @@ describe("POST /mcp", () => {
       count: 0,
       totalPortions: 0,
       items: [],
+      ingredientCount: 0,
+      ingredients: [],
     });
     expect(logLines.at(-1)).toMatch(
       /^tool=list-freezer user=user-1 ok=true ms=\d+$/,
@@ -267,6 +270,7 @@ describe("API coverage", () => {
     "recipe.patchField": "update-recipe covers the same fields",
     "recipe.markUsed": "usage is tracked by saving week plans",
     "freezer.remove": "set-freezer-item with portions 0",
+    "freezer.ingredientRemove": "set-freezer-ingredient with count 0",
     "planner.saveWeekPlan": "set-week-plan-days uses planner.setWeekPlanDays",
     "ingredient.listWithoutUnit": "list-ingredients filter: missing-unit",
     "ingredient.listWithoutCategory":

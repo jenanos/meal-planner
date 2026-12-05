@@ -1,7 +1,7 @@
 "use client";
 export const dynamic = "force-dynamic";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { trpc } from "../../lib/trpcClient";
 import {
   Button,
@@ -15,7 +15,7 @@ import {
   DialogDescription,
   DialogTrigger,
 } from "@repo/ui";
-import { ChevronDown, ChevronRight, ChevronUp, X } from "lucide-react";
+import { ChevronDown, ChevronRight, ChevronUp, Snowflake, X } from "lucide-react";
 import {
   ShoppingListDayView,
   type ShoppingListDaySection,
@@ -504,20 +504,25 @@ export default function ShoppingListPage() {
     return map;
   }, [rawItems]);
 
-  const { regularItems, pantryItems } = useMemo(() => {
+  const { regularItems, pantryItems, freezerItems } = useMemo(() => {
     const regularUnchecked: ShoppingListItem[] = [];
     const regularChecked: ShoppingListItem[] = [];
     const pantryUnchecked: ShoppingListItem[] = [];
     const pantryChecked: ShoppingListItem[] = [];
+    const freezerUnchecked: ShoppingListItem[] = [];
+    const freezerChecked: ShoppingListItem[] = [];
 
     for (const item of items) {
       const key = `${item.ingredientId}::${item.unit ?? ""}`;
       if (removedKeys.has(key)) continue;
       const isItemChecked = areAllOccurrencesChecked(item);
-      const targetUnchecked = item.isPantryItem
-        ? pantryUnchecked
-        : regularUnchecked;
-      const targetChecked = item.isPantryItem ? pantryChecked : regularChecked;
+      // What is already in the freezer goes in its own section, ahead of
+      // being a pantry item: it is the thing to check before buying.
+      const [targetUnchecked, targetChecked] = item.inFreezer
+        ? [freezerUnchecked, freezerChecked]
+        : item.isPantryItem
+          ? [pantryUnchecked, pantryChecked]
+          : [regularUnchecked, regularChecked];
       if (isItemChecked) targetChecked.push(item);
       else targetUnchecked.push(item);
     }
@@ -525,6 +530,7 @@ export default function ShoppingListPage() {
     return {
       regularItems: [...regularUnchecked, ...regularChecked],
       pantryItems: [...pantryUnchecked, ...pantryChecked],
+      freezerItems: [...freezerUnchecked, ...freezerChecked],
     };
   }, [items, checkedOverlay, removedKeys]);
 
@@ -763,6 +769,11 @@ export default function ShoppingListPage() {
     [buildDaySections, pantryItems],
   );
 
+  const freezerDaySections = useMemo<ShoppingListDaySection[]>(
+    () => buildDaySections(freezerItems),
+    [buildDaySections, freezerItems],
+  );
+
   const activeStore = useMemo(() => {
     if (!stores.length) return null;
     return (
@@ -895,6 +906,8 @@ export default function ShoppingListPage() {
 
   const pantryCategorySections = buildCategorySections(pantryItems);
 
+  const freezerCategorySections = buildCategorySections(freezerItems);
+
   function toggleCategoryOccurrences(
     item: ShoppingListItem,
     occurrences: ShoppingListOccurrence[],
@@ -968,6 +981,75 @@ export default function ShoppingListPage() {
   async function removeExtra(name: string) {
     await extraRemove.mutateAsync({ weekStart: currentWeekStart, name } as any);
     shoppingQuery.refetch().catch(() => undefined);
+  }
+
+  /** A section below the main list (pantry items, things in the freezer), in the current view. */
+  function renderSecondarySection(args: {
+    title: string;
+    description?: ReactNode;
+    emptyText: string;
+    list: ShoppingListItem[];
+    daySections: ShoppingListDaySection[];
+    categorySections: ShoppingListCategorySection[];
+    tone: "pantry" | "freezer";
+  }) {
+    const { title, description, emptyText, list, daySections: sections, categorySections: catSections, tone } = args;
+    return (
+      <section
+        aria-label={title}
+        className={
+          compact
+            ? "pt-3"
+            : tone === "freezer"
+              ? "rounded-2xl border border-cyan-200/80 bg-cyan-50/50 p-4"
+              : "rounded-2xl border border-slate-200/70 bg-slate-50/50 p-4"
+        }
+      >
+        <h2 className="text-sm font-semibold mb-2 flex items-center gap-1.5">
+          {tone === "freezer" ? (
+            <Snowflake className="size-4 text-cyan-700" aria-hidden="true" />
+          ) : null}
+          {title}
+        </h2>
+        {description ? (
+          <p className="mb-3 text-xs text-muted-foreground">{description}</p>
+        ) : null}
+        {list.length === 0 ? (
+          <p className="text-sm text-muted-foreground">{emptyText}</p>
+        ) : displayStyle === "grid" ? (
+          viewMode === "alphabetical" ? (
+            <div className="grid grid-cols-4 gap-1.5">
+              {renderAlphabeticalGrid(list)}
+            </div>
+          ) : viewMode === "by-category" ? (
+            <ShoppingListCategoryGridView sections={catSections} emptyText={emptyText} />
+          ) : (
+            <ShoppingListDayGridView
+              sections={sections}
+              getOccurrenceKey={getOccurrenceKey}
+              isOccurrenceChecked={isOccurrenceChecked}
+              onToggleOccurrence={toggleSingleOccurrence}
+              onRemoveItem={removeItem}
+              removedKeys={removedKeys}
+            />
+          )
+        ) : viewMode === "alphabetical" ? (
+          <ul className="space-y-3">{renderAlphabeticalItems(list)}</ul>
+        ) : viewMode === "by-category" ? (
+          <ShoppingListCategoryView sections={catSections} emptyText={emptyText} />
+        ) : (
+          <ShoppingListDayView
+            sections={sections}
+            getOccurrenceKey={getOccurrenceKey}
+            isOccurrenceChecked={isOccurrenceChecked}
+            getFirstCheckedOccurrence={getFirstCheckedOccurrence}
+            onToggleOccurrence={toggleSingleOccurrence}
+            onRemoveItem={removeItem}
+            removedKeys={removedKeys}
+          />
+        )}
+      </section>
+    );
   }
 
   function renderAlphabeticalItems(list: ShoppingListItem[]) {
@@ -1543,59 +1625,41 @@ export default function ShoppingListPage() {
               />
             )}
           </section>
-          {!showPantryWithIngredients && !nothingPlanned ? (
-            <section
-              className={
-                compact
-                  ? "pt-3"
-                  : "rounded-2xl border border-slate-200/70 bg-slate-50/50 p-4"
-              }
-            >
-              <h2 className="text-sm font-semibold mb-2">Basisvarer</h2>
-              {pantryItems.length === 0 ? (
-                <p className="text-sm text-muted-foreground">
-                  Ingen basisvarer for valgte dager.
-                </p>
-              ) : displayStyle === "grid" ? (
-                viewMode === "alphabetical" ? (
-                  <div className="grid grid-cols-4 gap-1.5">
-                    {renderAlphabeticalGrid(pantryItems)}
-                  </div>
-                ) : viewMode === "by-category" ? (
-                  <ShoppingListCategoryGridView
-                    sections={pantryCategorySections}
-                    emptyText="Ingen basisvarer for valgte dager."
-                  />
-                ) : (
-                  <ShoppingListDayGridView
-                    sections={pantryDaySections}
-                    getOccurrenceKey={getOccurrenceKey}
-                    isOccurrenceChecked={isOccurrenceChecked}
-                    onToggleOccurrence={toggleSingleOccurrence}
-                    onRemoveItem={removeItem}
-                    removedKeys={removedKeys}
-                  />
-                )
-              ) : viewMode === "alphabetical" ? (
-                <ul className="space-y-3">{renderAlphabeticalItems(pantryItems)}</ul>
-              ) : viewMode === "by-category" ? (
-                <ShoppingListCategoryView
-                  sections={pantryCategorySections}
-                  emptyText="Ingen basisvarer for valgte dager."
-                />
-              ) : (
-                <ShoppingListDayView
-                  sections={pantryDaySections}
-                  getOccurrenceKey={getOccurrenceKey}
-                  isOccurrenceChecked={isOccurrenceChecked}
-                  getFirstCheckedOccurrence={getFirstCheckedOccurrence}
-                  onToggleOccurrence={toggleSingleOccurrence}
-                  onRemoveItem={removeItem}
-                  removedKeys={removedKeys}
-                />
-              )}
-            </section>
-          ) : null}
+          {freezerItems.length > 0 && !nothingPlanned
+            ? renderSecondarySection({
+              title: "Har i fryseren",
+              description: (
+                <>
+                  Disse ligger i fryseren – sjekk om dere har nok før dere kjøper:{" "}
+                  {freezerItems
+                    .map((item) =>
+                      [
+                        `${item.name} (${item.inFreezer!.quantity} stk`,
+                        item.inFreezer!.note ? `, ${item.inFreezer!.note}` : "",
+                        ")",
+                      ].join(""),
+                    )
+                    .join(", ")}
+                  .
+                </>
+              ),
+              emptyText: "Ingen ingredienser fra fryseren for valgte dager.",
+              list: freezerItems,
+              daySections: freezerDaySections,
+              categorySections: freezerCategorySections,
+              tone: "freezer",
+            })
+            : null}
+          {!showPantryWithIngredients && !nothingPlanned
+            ? renderSecondarySection({
+              title: "Basisvarer",
+              emptyText: "Ingen basisvarer for valgte dager.",
+              list: pantryItems,
+              daySections: pantryDaySections,
+              categorySections: pantryCategorySections,
+              tone: "pantry",
+            })
+            : null}
         </div>
       )}
     </div>

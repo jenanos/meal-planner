@@ -22,7 +22,7 @@ Begreper:
 - Ukesplan: én middag per dag. RECIPE = lag oppskriften, FREEZER = porsjon fra fryseren, TAKEAWAY, EMPTY.
 - Handleliste: bygges automatisk av ingrediensene i ukas RECIPE-dager (items), pluss ekstra varer husholdningen legger til selv (extras). Basisvarer er ingredienser man vanligvis har hjemme.
 - Tilbud: en ekstra vare kan være merket med et butikktilbud (butikk, pris, periode). Serveren leser ikke tilbudsaviser selv – du finner tilbudene med nettsøk og melder dem inn med add-shopping-deals. Tilbudsvarsler (get-deal-watchlist) er varene husholdningen vil ha beskjed om. Utløpte tilbud ryddes bort automatisk.
-- Fryser: porsjoner av ferdige retter. Å planlegge en FREEZER-dag trekker en porsjon fra beholdningen.
+- Fryser: porsjoner av ferdige retter, og råvarer/ingredienser talt i stk/pakker (f.eks. 10 kjøttdeig). Å planlegge en FREEZER-dag trekker en porsjon av retten fra beholdningen. Når brukeren har lagt varer i fryseren, registrer dem med adjust-freezer-ingredients. suggest-recipes-from-freezer finner retter og oppskrifter som bruker det som ligger i fryseren.
 - Handlepakke: en navngitt samling ekstra varer som legges på handlelisten samlet.
 
 Eierskap: ukesplaner, handleliste, ekstra varer, pakker, butikker og fryser tilhører brukerens husholdning. Oppskrifter og ingredienser er felles for alle husholdninger – endringer der synes for alle.

@@ -332,6 +332,34 @@ export const FreezerItemUpdateDates = z.object({
 });
 export type FreezerItemUpdateDates = z.infer<typeof FreezerItemUpdateDates>;
 
+// Raw ingredients in the freezer, counted in whole pieces or packs.
+export const FreezerIngredientSet = z.object({
+  ingredientId: z.string().uuid(),
+  quantity: z.number().int().min(0).max(999),
+  note: z.string().trim().max(200).nullable().optional(),
+  frozenAt: z.string().datetime().optional(),
+  expiresAt: z.string().datetime().nullable().optional(),
+});
+export type FreezerIngredientSet = z.infer<typeof FreezerIngredientSet>;
+
+export const FreezerIngredientAdjust = z.object({
+  ingredientId: z.string().uuid(),
+  delta: z.number().int().min(-999).max(999).refine((n) => n !== 0, "delta kan ikke være 0"),
+});
+export type FreezerIngredientAdjust = z.infer<typeof FreezerIngredientAdjust>;
+
+export const FreezerIngredientRemove = z.object({
+  ingredientId: z.string().uuid(),
+});
+export type FreezerIngredientRemove = z.infer<typeof FreezerIngredientRemove>;
+
+export const FreezerRecipeMatches = z
+  .object({
+    limit: z.number().int().min(1).max(200).default(50),
+  })
+  .optional();
+export type FreezerRecipeMatches = z.infer<typeof FreezerRecipeMatches>;
+
 export const ShoppingStoreCreate = z.object({
   name: z.string().trim().min(1).max(80),
   categoryOrder: z.array(IngredientCategory).length(IngredientCategory.options.length),

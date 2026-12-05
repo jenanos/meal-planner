@@ -8,8 +8,17 @@ const { prismaMock } = vi.hoisted(() => ({
       upsert: vi.fn(),
       update: vi.fn(),
     },
+    freezerIngredient: {
+      findMany: vi.fn(),
+      findUnique: vi.fn(),
+      findUniqueOrThrow: vi.fn(),
+      deleteMany: vi.fn(),
+      upsert: vi.fn(),
+      updateMany: vi.fn(),
+    },
     recipe: {
       findUniqueOrThrow: vi.fn(),
+      findMany: vi.fn(),
     },
     $transaction: vi.fn(),
   },
@@ -19,7 +28,7 @@ vi.mock("@repo/database", () => ({
   prisma: prismaMock,
 }));
 
-import { freezerRouter } from "../src/routers/freezer";
+import { freezerRouter, rankFreezerMatches } from "../src/routers/freezer";
 
 const HOUSEHOLD_ID = "00000000-0000-0000-0000-000000000100";
 const USER = {
@@ -341,5 +350,251 @@ describe("freezer router", () => {
     await expect(
       createCaller({ user: null, householdId: null }).list()
     ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+  });
+});
+
+const MINCE_ID = "00000000-0000-0000-0000-000000000301";
+const PEAS_ID = "00000000-0000-0000-0000-000000000302";
+const SALT_ID = "00000000-0000-0000-0000-000000000303";
+const ONION_ID = "00000000-0000-0000-0000-000000000304";
+
+const frozenMince = (quantity: number) => ({
+  id: "00000000-0000-0000-0000-000000000401",
+  ingredientId: MINCE_ID,
+  quantity,
+  note: null,
+  frozenAt: new Date("2026-12-01T00:00:00.000Z"),
+  expiresAt: null,
+  ingredient: { id: MINCE_ID, name: "Kjøttdeig", unit: "g", category: "KJOTT" },
+});
+
+const ingredientRow = (
+  id: string,
+  name: string,
+  category: string,
+  isPantryItem = false,
+) => ({
+  ingredientId: id,
+  quantity: null,
+  notes: null,
+  ingredient: { id, name, unit: null, category, isPantryItem },
+});
+
+const recipeRow = (
+  id: string,
+  name: string,
+  ingredients: ReturnType<typeof ingredientRow>[],
+  lastUsed: Date | null = null,
+) => ({
+  id,
+  name,
+  description: null,
+  category: "STORFE",
+  everydayScore: 3,
+  healthScore: 3,
+  servings: null,
+  lastUsed,
+  usageCount: 0,
+  ingredients,
+});
+
+describe("freezer router – ingredients", () => {
+  it("lists the household's frozen ingredients", async () => {
+    prismaMock.freezerIngredient.findMany.mockResolvedValueOnce([frozenMince(10)]);
+
+    const result = await createCaller().ingredientList();
+
+    expect(prismaMock.freezerIngredient.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { householdId: HOUSEHOLD_ID } }),
+    );
+    expect(result).toEqual([
+      {
+        id: "00000000-0000-0000-0000-000000000401",
+        ingredientId: MINCE_ID,
+        name: "Kjøttdeig",
+        unit: "g",
+        category: "KJOTT",
+        quantity: 10,
+        note: null,
+        frozenAt: "2026-12-01T00:00:00.000Z",
+        expiresAt: null,
+      },
+    ]);
+  });
+
+  it("adds to an ingredient's stock, creating it when missing", async () => {
+    prismaMock.freezerIngredient.upsert.mockResolvedValueOnce(frozenMince(10));
+
+    const result = await createCaller().ingredientAdjust({
+      ingredientId: MINCE_ID,
+      delta: 10,
+    });
+
+    expect(prismaMock.freezerIngredient.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          ingredientId_householdId: { ingredientId: MINCE_ID, householdId: HOUSEHOLD_ID },
+        },
+        update: { quantity: { increment: 10 } },
+        create: { ingredientId: MINCE_ID, householdId: HOUSEHOLD_ID, quantity: 10 },
+      }),
+    );
+    expect(result).toMatchObject({ quantity: 10, changed: 10 });
+  });
+
+  it("takes out of stock in place while some is left", async () => {
+    prismaMock.$transaction.mockImplementationOnce((fn: any) => fn(prismaMock));
+    prismaMock.freezerIngredient.updateMany.mockResolvedValueOnce({ count: 1 });
+    prismaMock.freezerIngredient.findUniqueOrThrow.mockResolvedValueOnce(frozenMince(7));
+
+    const result = await createCaller().ingredientAdjust({
+      ingredientId: MINCE_ID,
+      delta: -3,
+    });
+
+    expect(prismaMock.freezerIngredient.updateMany).toHaveBeenCalledWith({
+      where: { ingredientId: MINCE_ID, householdId: HOUSEHOLD_ID, quantity: { gt: 3 } },
+      data: { quantity: { decrement: 3 } },
+    });
+    expect(prismaMock.freezerIngredient.deleteMany).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ quantity: 7, changed: -3 });
+  });
+
+  it("removes the ingredient when the last ones are taken out, and says how many moved", async () => {
+    prismaMock.$transaction.mockImplementationOnce((fn: any) => fn(prismaMock));
+    prismaMock.freezerIngredient.updateMany.mockResolvedValueOnce({ count: 0 });
+    prismaMock.freezerIngredient.findUnique.mockResolvedValueOnce({ quantity: 2 });
+    prismaMock.freezerIngredient.deleteMany.mockResolvedValueOnce({ count: 1 });
+
+    const result = await createCaller().ingredientAdjust({
+      ingredientId: MINCE_ID,
+      delta: -5,
+    });
+
+    expect(prismaMock.freezerIngredient.deleteMany).toHaveBeenCalledWith({
+      where: { ingredientId: MINCE_ID, householdId: HOUSEHOLD_ID },
+    });
+    expect(result).toEqual({ item: null, quantity: 0, changed: -2 });
+  });
+
+  it("rejects a zero adjustment", async () => {
+    await expect(
+      createCaller().ingredientAdjust({ ingredientId: MINCE_ID, delta: 0 }),
+    ).rejects.toThrow();
+  });
+
+  it("sets quantity, note and dates, and removes on zero", async () => {
+    prismaMock.freezerIngredient.upsert.mockResolvedValueOnce({
+      ...frozenMince(4),
+      note: "400 g pakker",
+    });
+
+    const result = await createCaller().ingredientSet({
+      ingredientId: MINCE_ID,
+      quantity: 4,
+      note: "400 g pakker",
+      expiresAt: null,
+    });
+
+    expect(prismaMock.freezerIngredient.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        update: { quantity: 4, note: "400 g pakker", expiresAt: null },
+      }),
+    );
+    expect(result).toMatchObject({ quantity: 4, note: "400 g pakker" });
+
+    const removed = await createCaller().ingredientSet({
+      ingredientId: MINCE_ID,
+      quantity: 0,
+    });
+    expect(removed).toBeNull();
+    expect(prismaMock.freezerIngredient.deleteMany).toHaveBeenCalledWith({
+      where: { ingredientId: MINCE_ID, householdId: HOUSEHOLD_ID },
+    });
+  });
+
+  it("finds no recipe matches with an empty freezer, without reading recipes", async () => {
+    prismaMock.freezerIngredient.findMany.mockResolvedValueOnce([]);
+
+    const result = await createCaller().recipeMatches();
+
+    expect(result).toEqual([]);
+    expect(prismaMock.recipe.findMany).not.toHaveBeenCalled();
+  });
+
+  it("returns recipes that use frozen ingredients, best match first", async () => {
+    prismaMock.freezerIngredient.findMany.mockResolvedValueOnce([
+      { ingredientId: MINCE_ID, quantity: 10 },
+      { ingredientId: PEAS_ID, quantity: 1 },
+    ]);
+    prismaMock.recipe.findMany.mockResolvedValueOnce([
+      recipeRow("00000000-0000-0000-0000-000000000501", "Ertesuppe", [
+        ingredientRow(PEAS_ID, "Erter", "FRUKT_OG_GRONT"),
+        ingredientRow(ONION_ID, "Løk", "FRUKT_OG_GRONT"),
+      ]),
+      recipeRow("00000000-0000-0000-0000-000000000502", "Taco", [
+        ingredientRow(MINCE_ID, "Kjøttdeig", "KJOTT"),
+        ingredientRow(ONION_ID, "Løk", "FRUKT_OG_GRONT"),
+        ingredientRow(SALT_ID, "Salt", "TORRVARER", true),
+      ]),
+    ]);
+
+    const result = await createCaller().recipeMatches();
+
+    expect(prismaMock.recipe.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          ingredients: { some: { ingredientId: { in: [MINCE_ID, PEAS_ID] } } },
+        },
+      }),
+    );
+    expect(result.map((match) => match.recipe.name)).toEqual(["Taco", "Ertesuppe"]);
+    expect(result[0]).toMatchObject({
+      mainIngredientInFreezer: true,
+      matchCount: 1,
+      ingredientCount: 3,
+      // Salt is a pantry item, so the mince covers one of two things to buy.
+      coverage: 0.5,
+      freezerIngredients: [
+        { ingredientId: MINCE_ID, name: "Kjøttdeig", quantity: 10, isMain: true },
+      ],
+    });
+  });
+});
+
+describe("rankFreezerMatches", () => {
+  const freezer = new Map([
+    [MINCE_ID, { quantity: 2 }],
+    [PEAS_ID, { quantity: 1 }],
+    [ONION_ID, { quantity: 1 }],
+  ]);
+
+  it("prefers more frozen ingredients, then coverage, then the recipe made longest ago", () => {
+    const result = rankFreezerMatches(
+      [
+        recipeRow("a", "Ertestuing", [
+          ingredientRow(PEAS_ID, "Erter", "FRUKT_OG_GRONT"),
+          ingredientRow(SALT_ID, "Salt", "TORRVARER"),
+        ]),
+        recipeRow("b", "Grønnsakssuppe", [
+          ingredientRow(PEAS_ID, "Erter", "FRUKT_OG_GRONT"),
+          ingredientRow(ONION_ID, "Løk", "FRUKT_OG_GRONT"),
+        ]),
+        recipeRow(
+          "c",
+          "Erter i saus, nylig",
+          [ingredientRow(PEAS_ID, "Erter", "FRUKT_OG_GRONT"), ingredientRow(SALT_ID, "Salt", "TORRVARER")],
+          new Date("2026-12-01T00:00:00.000Z"),
+        ),
+        recipeRow("d", "Uten fryservarer", [ingredientRow(SALT_ID, "Salt", "TORRVARER")]),
+      ] as any,
+      freezer,
+    );
+
+    expect(result.map((match) => match.recipe.name)).toEqual([
+      "Grønnsakssuppe",
+      "Ertestuing",
+      "Erter i saus, nylig",
+    ]);
   });
 });

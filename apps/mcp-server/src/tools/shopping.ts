@@ -74,6 +74,7 @@ export function registerShoppingTools(ctx: ToolContext) {
         "Henter handlelisten for en uke: ingredienser summert fra ukas planlagte oppskrifter (items), " +
         "pluss ekstra varer husholdningen har lagt til selv (extras). " +
         "Basisvarer (isPantryItem) er ting man vanligvis har hjemme. " +
+        "inFreezer betyr at husholdningen har ingrediensen i fryseren (antall stk/pakker), så den trenger kanskje ikke kjøpes. " +
         "Ekstra varer er ikke knyttet til en bestemt uke – de blir stående til de fjernes. " +
         "En ekstra vare med deal er på tilbud i en butikk (se add-shopping-deals).",
       kind: "read",
@@ -115,6 +116,12 @@ export function registerShoppingTools(ctx: ToolContext) {
             category: item.category,
             checked: item.checked,
             isPantryItem: item.isPantryItem || undefined,
+            inFreezer: item.inFreezer
+              ? compact({
+                  count: item.inFreezer.quantity,
+                  note: item.inFreezer.note ?? undefined,
+                })
+              : undefined,
             hasMissingQuantities: item.hasMissingQuantities || undefined,
             recipes: [
               ...new Set(item.details.map((detail) => detail.recipeName)),
