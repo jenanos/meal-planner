@@ -371,6 +371,53 @@ export const ingredientRouter = router({
                     }
                 }
 
+                // Move freezer stock over to the kept ingredient, adding up the
+                // counts where a household already has some of it frozen;
+                // deleting the merged ingredients would otherwise cascade it away.
+                const mergeFreezer = await tx.freezerIngredient.findMany({
+                    where: { ingredientId: { in: uniqueMergeIds } },
+                });
+                if (mergeFreezer.length > 0) {
+                    const keepFreezer = new Map(
+                        (
+                            await tx.freezerIngredient.findMany({
+                                where: {
+                                    ingredientId: keepId,
+                                    householdId: { in: [...new Set(mergeFreezer.map((row) => row.householdId))] },
+                                },
+                            })
+                        ).map((row) => [row.householdId, row]),
+                    );
+                    for (const row of mergeFreezer) {
+                        const kept = keepFreezer.get(row.householdId);
+                        if (!kept) {
+                            const moved = await tx.freezerIngredient.update({
+                                where: { id: row.id },
+                                data: { ingredientId: keepId },
+                            });
+                            keepFreezer.set(row.householdId, moved);
+                            continue;
+                        }
+                        const expiries = [kept.expiresAt, row.expiresAt].filter(
+                            (date): date is Date => date != null,
+                        );
+                        await tx.freezerIngredient.delete({ where: { id: row.id } });
+                        const combined = await tx.freezerIngredient.update({
+                            where: { id: kept.id },
+                            data: {
+                                quantity: kept.quantity + row.quantity,
+                                note: kept.note ?? row.note,
+                                // The oldest pack decides how soon it should be used.
+                                frozenAt: kept.frozenAt < row.frozenAt ? kept.frozenAt : row.frozenAt,
+                                expiresAt: expiries.length
+                                    ? new Date(Math.min(...expiries.map((date) => date.getTime())))
+                                    : null,
+                            },
+                        });
+                        keepFreezer.set(row.householdId, combined);
+                    }
+                }
+
                 // Delete the merged ingredients
                 await tx.ingredient.deleteMany({
                     where: { id: { in: uniqueMergeIds } },

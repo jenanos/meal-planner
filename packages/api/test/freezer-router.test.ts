@@ -442,8 +442,8 @@ describe("freezer router – ingredients", () => {
     expect(result).toMatchObject({ quantity: 10, changed: 10 });
   });
 
-  it("takes out of stock in place while some is left", async () => {
-    prismaMock.$transaction.mockImplementationOnce((fn: any) => fn(prismaMock));
+  it("takes out of stock in place while some is left, conditional on the count read", async () => {
+    prismaMock.freezerIngredient.findUnique.mockResolvedValueOnce({ id: "row-1", quantity: 10 });
     prismaMock.freezerIngredient.updateMany.mockResolvedValueOnce({ count: 1 });
     prismaMock.freezerIngredient.findUniqueOrThrow.mockResolvedValueOnce(frozenMince(7));
 
@@ -453,17 +453,15 @@ describe("freezer router – ingredients", () => {
     });
 
     expect(prismaMock.freezerIngredient.updateMany).toHaveBeenCalledWith({
-      where: { ingredientId: MINCE_ID, householdId: HOUSEHOLD_ID, quantity: { gt: 3 } },
-      data: { quantity: { decrement: 3 } },
+      where: { id: "row-1", quantity: 10 },
+      data: { quantity: 7 },
     });
     expect(prismaMock.freezerIngredient.deleteMany).not.toHaveBeenCalled();
     expect(result).toMatchObject({ quantity: 7, changed: -3 });
   });
 
   it("removes the ingredient when the last ones are taken out, and says how many moved", async () => {
-    prismaMock.$transaction.mockImplementationOnce((fn: any) => fn(prismaMock));
-    prismaMock.freezerIngredient.updateMany.mockResolvedValueOnce({ count: 0 });
-    prismaMock.freezerIngredient.findUnique.mockResolvedValueOnce({ quantity: 2 });
+    prismaMock.freezerIngredient.findUnique.mockResolvedValueOnce({ id: "row-1", quantity: 2 });
     prismaMock.freezerIngredient.deleteMany.mockResolvedValueOnce({ count: 1 });
 
     const result = await createCaller().ingredientAdjust({
@@ -472,9 +470,40 @@ describe("freezer router – ingredients", () => {
     });
 
     expect(prismaMock.freezerIngredient.deleteMany).toHaveBeenCalledWith({
-      where: { ingredientId: MINCE_ID, householdId: HOUSEHOLD_ID },
+      where: { id: "row-1", quantity: 2 },
     });
     expect(result).toEqual({ item: null, quantity: 0, changed: -2 });
+  });
+
+  it("does not delete packs added while the last one was being taken out", async () => {
+    // One left; before the delete lands, someone puts three more in.
+    prismaMock.freezerIngredient.findUnique
+      .mockResolvedValueOnce({ id: "row-1", quantity: 1 })
+      .mockResolvedValueOnce({ id: "row-1", quantity: 4 });
+    prismaMock.freezerIngredient.deleteMany.mockResolvedValueOnce({ count: 0 });
+    prismaMock.freezerIngredient.updateMany.mockResolvedValueOnce({ count: 1 });
+    prismaMock.freezerIngredient.findUniqueOrThrow.mockResolvedValueOnce(frozenMince(3));
+
+    const result = await createCaller().ingredientAdjust({
+      ingredientId: MINCE_ID,
+      delta: -1,
+    });
+
+    expect(prismaMock.freezerIngredient.deleteMany).toHaveBeenCalledTimes(1);
+    expect(prismaMock.freezerIngredient.updateMany).toHaveBeenCalledWith({
+      where: { id: "row-1", quantity: 4 },
+      data: { quantity: 3 },
+    });
+    expect(result).toMatchObject({ quantity: 3, changed: -1 });
+  });
+
+  it("reports nothing taken out when the ingredient is not in the freezer", async () => {
+    prismaMock.freezerIngredient.findUnique.mockResolvedValueOnce(null);
+
+    const result = await createCaller().ingredientAdjust({ ingredientId: MINCE_ID, delta: -1 });
+
+    expect(result).toEqual({ item: null, quantity: 0, changed: 0 });
+    expect(prismaMock.freezerIngredient.deleteMany).not.toHaveBeenCalled();
   });
 
   it("rejects a zero adjustment", async () => {

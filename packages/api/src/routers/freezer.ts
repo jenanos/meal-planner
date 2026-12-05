@@ -1,4 +1,5 @@
 import { prisma } from "@repo/database";
+import { TRPCError } from "@trpc/server";
 import { router, protectedProcedure } from "../trpc.js";
 import {
   FreezerItemUpsert,
@@ -321,27 +322,39 @@ export const freezerRouter = router({
       }
 
       const take = -delta;
-      return prisma.$transaction(async (tx) => {
-        // Decrement in place while enough is left, so two taps cannot race
-        // below zero.
-        const updated = await tx.freezerIngredient.updateMany({
-          where: { ingredientId, householdId, quantity: { gt: take } },
-          data: { quantity: { decrement: take } },
-        });
-        if (updated.count > 0) {
-          const item = await tx.freezerIngredient.findUniqueOrThrow({
-            where: { ingredientId_householdId: { ingredientId, householdId } },
-            include,
-          });
-          return { item: serializeIngredient(item), quantity: item.quantity, changed: delta };
-        }
-        const existing = await tx.freezerIngredient.findUnique({
+      // Every write is conditional on the count just read, so a concurrent
+      // change in between (another tap, the MCP server) makes it miss and
+      // the step is tried again from the fresh count. Taking out the last one
+      // must never delete packs that were added in the meantime.
+      for (let attempt = 0; attempt < 5; attempt++) {
+        const existing = await prisma.freezerIngredient.findUnique({
           where: { ingredientId_householdId: { ingredientId, householdId } },
-          select: { quantity: true },
+          select: { id: true, quantity: true },
         });
         if (!existing) return { item: null, quantity: 0, changed: 0 };
-        await tx.freezerIngredient.deleteMany({ where: { ingredientId, householdId } });
+
+        if (existing.quantity > take) {
+          const updated = await prisma.freezerIngredient.updateMany({
+            where: { id: existing.id, quantity: existing.quantity },
+            data: { quantity: existing.quantity - take },
+          });
+          if (updated.count === 0) continue;
+          const item = await prisma.freezerIngredient.findUniqueOrThrow({
+            where: { id: existing.id },
+            include,
+          });
+          return { item: serializeIngredient(item), quantity: existing.quantity - take, changed: delta };
+        }
+
+        const deleted = await prisma.freezerIngredient.deleteMany({
+          where: { id: existing.id, quantity: existing.quantity },
+        });
+        if (deleted.count === 0) continue;
         return { item: null, quantity: 0, changed: -existing.quantity };
+      }
+      throw new TRPCError({
+        code: "CONFLICT",
+        message: "Fryseren ble endret samtidig. Prøv igjen.",
       });
     }),
 

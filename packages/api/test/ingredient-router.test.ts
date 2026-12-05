@@ -569,6 +569,9 @@ describe("ingredient router", () => {
         delete: vi.fn(),
         update: vi.fn(),
       },
+      freezerIngredient: {
+        findMany: vi.fn().mockResolvedValueOnce([]),
+      },
       ingredient: {
         deleteMany: vi.fn(),
       },
@@ -623,6 +626,80 @@ describe("ingredient router", () => {
       },
     });
     expect(result).toEqual({ mergedCount: 2, updatedRecipes: 1 });
+  });
+
+  it("keeps freezer stock when ingredients are merged, adding up counts per household", async () => {
+    const KEEP = "00000000-0000-0000-0000-000000000021";
+    const DUP = "00000000-0000-0000-0000-000000000022";
+    const OTHER_HOUSEHOLD = "00000000-0000-0000-0000-000000000199";
+    prismaMock.ingredient.findUnique.mockResolvedValueOnce({ id: KEEP, name: "Kjøttdeig" });
+
+    const tx = {
+      recipeIngredient: { findMany: vi.fn().mockResolvedValue([]), delete: vi.fn(), update: vi.fn() },
+      shoppingPackageItem: { findMany: vi.fn().mockResolvedValue([]), delete: vi.fn(), update: vi.fn() },
+      freezerIngredient: {
+        findMany: vi
+          .fn()
+          // Stock of the duplicate, in two households.
+          .mockResolvedValueOnce([
+            {
+              id: "dup-ours",
+              ingredientId: DUP,
+              householdId: HOUSEHOLD_ID,
+              quantity: 3,
+              note: null,
+              frozenAt: new Date("2026-11-01T00:00:00.000Z"),
+              expiresAt: new Date("2027-03-01T00:00:00.000Z"),
+            },
+            {
+              id: "dup-theirs",
+              ingredientId: DUP,
+              householdId: OTHER_HOUSEHOLD,
+              quantity: 1,
+              note: null,
+              frozenAt: new Date("2026-11-01T00:00:00.000Z"),
+              expiresAt: null,
+            },
+          ])
+          // Only our household already has the kept ingredient frozen.
+          .mockResolvedValueOnce([
+            {
+              id: "keep-ours",
+              ingredientId: KEEP,
+              householdId: HOUSEHOLD_ID,
+              quantity: 2,
+              note: "400 g",
+              frozenAt: new Date("2026-12-01T00:00:00.000Z"),
+              expiresAt: null,
+            },
+          ]),
+        update: vi.fn().mockImplementation(async ({ where, data }) => ({ id: where.id, ...data })),
+        delete: vi.fn(),
+      },
+      ingredient: { deleteMany: vi.fn() },
+    };
+    prismaMock.$transaction.mockImplementationOnce(async (callback) => callback(tx));
+
+    await createCaller().merge({ keepId: KEEP, mergeIds: [DUP] });
+
+    expect(tx.freezerIngredient.delete).toHaveBeenCalledWith({ where: { id: "dup-ours" } });
+    expect(tx.freezerIngredient.update).toHaveBeenCalledWith({
+      where: { id: "keep-ours" },
+      data: {
+        quantity: 5,
+        note: "400 g",
+        frozenAt: new Date("2026-11-01T00:00:00.000Z"),
+        expiresAt: new Date("2027-03-01T00:00:00.000Z"),
+      },
+    });
+    expect(tx.freezerIngredient.update).toHaveBeenCalledWith({
+      where: { id: "dup-theirs" },
+      data: { ingredientId: KEEP },
+    });
+    // Stock is moved before the duplicate (and its cascade) is deleted.
+    expect(tx.freezerIngredient.update.mock.invocationCallOrder.at(-1)).toBeLessThan(
+      tx.ingredient.deleteMany.mock.invocationCallOrder[0]!,
+    );
   });
 
   it("rejects invalid merge requests", async () => {
