@@ -9,6 +9,13 @@ import { describeDealPeriod } from "../shopping-list/components/shopping-list-de
 
 type WatchItem = { name: string; note: string | null; active: boolean };
 
+type DealWatchUpdateInput = {
+  name: string;
+  newName?: string;
+  note?: string | null;
+  active?: boolean;
+};
+
 type CurrentDeal = {
   name: string;
   store: string;
@@ -274,18 +281,28 @@ function WatchItemSheet({
   const utils = trpc.useUtils();
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const removeMutation = trpc.deal.watchRemove.useMutation({
-    onSuccess: () => onClose(),
+    onSuccess: () => close(),
     onError: (err) =>
       setDeleteError(errorMessage(err, "Kunne ikke fjerne varen")),
     onSettled: () => utils.deal.watchList.invalidate(),
   });
+  const updateMutation = trpc.deal.watchUpdate.useMutation({
+    onSuccess: () => close(),
+    onError: (err) => setSaveError(errorMessage(err, "Kunne ikke lagre")),
+    onSettled: () => utils.deal.watchList.invalidate(),
+  });
+  // One write at a time: a second save (or a delete) while the first is on
+  // its way could land first and be overwritten by the older one.
+  const busy = updateMutation.isPending || removeMutation.isPending;
 
-  const close = () => {
+  function close() {
     setConfirmDelete(false);
     setDeleteError(null);
+    setSaveError(null);
     onClose();
-  };
+  }
 
   // Remount per item so the form starts from that item's values.
   return (
@@ -304,7 +321,7 @@ function WatchItemSheet({
             onCancel={() => setConfirmDelete(false)}
             onConfirm={() => {
               setConfirmDelete(false);
-              removeMutation.mutate({ names: [item.name] });
+              if (!busy) removeMutation.mutate({ names: [item.name] });
             }}
           />
         ) : null
@@ -314,8 +331,9 @@ function WatchItemSheet({
           type="submit"
           form="watch-item-form"
           className="h-10 rounded-full px-5"
+          disabled={busy}
         >
-          Lagre
+          {updateMutation.isPending ? "Lagrer…" : "Lagre"}
         </Button>
       }
     >
@@ -324,12 +342,17 @@ function WatchItemSheet({
           key={item.name}
           item={item}
           existingNames={existingNames}
-          deleteError={deleteError}
+          busy={busy}
+          serverError={saveError ?? deleteError}
+          onSave={(input) => {
+            if (busy) return;
+            setSaveError(null);
+            updateMutation.mutate(input);
+          }}
           onRequestDelete={() => {
             setDeleteError(null);
             setConfirmDelete(true);
           }}
-          onDone={close}
         />
       ) : null}
     </Sheet>
@@ -339,17 +362,18 @@ function WatchItemSheet({
 function WatchItemForm({
   item,
   existingNames,
-  deleteError,
+  busy,
+  serverError,
+  onSave,
   onRequestDelete,
-  onDone,
 }: {
   item: WatchItem;
   existingNames: string[];
-  deleteError: string | null;
+  busy: boolean;
+  serverError: string | null;
+  onSave: (input: DealWatchUpdateInput) => void;
   onRequestDelete: () => void;
-  onDone: () => void;
 }) {
-  const utils = trpc.useUtils();
   const formId = useId();
   const nameRef = useRef<HTMLInputElement | null>(null);
   const [name, setName] = useState(item.name);
@@ -357,13 +381,9 @@ function WatchItemForm({
   const [active, setActive] = useState(item.active);
   const [error, setError] = useState<string | null>(null);
 
-  const updateMutation = trpc.deal.watchUpdate.useMutation({
-    onSuccess: () => onDone(),
-    onError: (err) => setError(errorMessage(err, "Kunne ikke lagre")),
-    onSettled: () => utils.deal.watchList.invalidate(),
-  });
   const save = (event: FormEvent) => {
     event.preventDefault();
+    if (busy) return;
     const trimmed = name.trim();
     if (!trimmed) {
       setError("Varen må ha et navn");
@@ -377,7 +397,7 @@ function WatchItemForm({
       setError(`«${trimmed}» står allerede i listen`);
       return;
     }
-    updateMutation.mutate({
+    onSave({
       name: item.name,
       newName: trimmed !== item.name ? trimmed : undefined,
       note: note.trim() === (item.note ?? "") ? undefined : note.trim() || null,
@@ -447,16 +467,17 @@ function WatchItemForm({
         </span>
       </button>
 
-      {error || deleteError ? (
+      {error || serverError ? (
         <p className="text-sm text-destructive" role="alert">
-          {error ?? deleteError}
+          {error ?? serverError}
         </p>
       ) : null}
 
       <button
         type="button"
         onClick={onRequestDelete}
-        className="flex h-11 w-full items-center justify-center gap-2 rounded-xl text-sm font-medium text-destructive outline-none focus-visible:ring-2 focus-visible:ring-ring/60 active:bg-destructive/10"
+        disabled={busy}
+        className="flex h-11 w-full items-center justify-center gap-2 rounded-xl text-sm font-medium text-destructive outline-none disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-ring/60 active:bg-destructive/10"
       >
         <Trash2 className="size-4" aria-hidden="true" />
         Fjern fra tilbudsvarsler
