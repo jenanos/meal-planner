@@ -8,16 +8,37 @@ import { cn } from "@repo/ui";
 import { ingredientCategoryLabel } from "../../lib/shopping";
 import { trpc } from "../../lib/trpcClient";
 import type { RouterOutputs } from "../../lib/trpcTypes";
+import { useFreezerIngredients } from "../../lib/use-freezer-ingredients";
+import { FreezerStepper } from "../components/FreezerStepper";
 import { ListToolbar } from "../components/ListToolbar";
 import { IngredientSheet, type IngredientSheetTarget } from "./components/IngredientSheet";
 
 type IngredientListItem = RouterOutputs["ingredient"]["list"][number];
 
+type FilterContext = { frozen: ReadonlySet<string> };
+
 const FILTERS = [
-  { id: "all", label: "Alle", test: (_item: IngredientListItem) => true },
-  { id: "pantry", label: "Basisvarer", test: (item: IngredientListItem) => item.isPantryItem },
-  { id: "no-unit", label: "Uten enhet", test: (item: IngredientListItem) => !item.unit },
-  { id: "unused", label: "Ubrukte", test: (item: IngredientListItem) => item.usageCount === 0 },
+  { id: "all", label: "Alle", test: (_item: IngredientListItem, _ctx: FilterContext) => true },
+  {
+    id: "freezer",
+    label: "I fryseren",
+    test: (item: IngredientListItem, ctx: FilterContext) => ctx.frozen.has(item.id),
+  },
+  {
+    id: "pantry",
+    label: "Basisvarer",
+    test: (item: IngredientListItem, _ctx: FilterContext) => item.isPantryItem,
+  },
+  {
+    id: "no-unit",
+    label: "Uten enhet",
+    test: (item: IngredientListItem, _ctx: FilterContext) => !item.unit,
+  },
+  {
+    id: "unused",
+    label: "Ubrukte",
+    test: (item: IngredientListItem, _ctx: FilterContext) => item.usageCount === 0,
+  },
 ] as const;
 
 type FilterId = (typeof FILTERS)[number]["id"];
@@ -37,6 +58,11 @@ export default function IngredientsPage() {
 
   // The whole list is small enough to fetch once and filter as you type.
   const list = trpc.ingredient.list.useQuery(undefined);
+  const freezer = useFreezerIngredients();
+  const filterContext = useMemo<FilterContext>(
+    () => ({ frozen: new Set(freezer.byIngredientId.keys()) }),
+    [freezer.byIngredientId],
+  );
 
   const items = useMemo(
     () => [...(list.data ?? [])].sort((a, b) => collator.compare(a.name, b.name)),
@@ -46,9 +72,9 @@ export default function IngredientsPage() {
   const counts = useMemo(
     () =>
       Object.fromEntries(
-        FILTERS.map(({ id, test }) => [id, items.filter(test).length]),
+        FILTERS.map(({ id, test }) => [id, items.filter((item) => test(item, filterContext)).length]),
       ) as Record<FilterId, number>,
-    [items],
+    [items, filterContext],
   );
 
   const groups = useMemo(() => {
@@ -56,14 +82,14 @@ export default function IngredientsPage() {
     const test = FILTERS.find(({ id }) => id === filter)?.test ?? (() => true);
     const result: { letter: string; items: IngredientListItem[] }[] = [];
     for (const item of items) {
-      if (!test(item) || (term && !item.name.toLowerCase().includes(term))) continue;
+      if (!test(item, filterContext) || (term && !item.name.toLowerCase().includes(term))) continue;
       const letter = initialOf(item.name);
       const last = result[result.length - 1];
       if (last?.letter === letter) last.items.push(item);
       else result.push({ letter, items: [item] });
     }
     return result;
-  }, [filter, items, search]);
+  }, [filter, filterContext, items, search]);
 
   const selectedId = sheet && sheet.mode !== "create" ? sheet.id : null;
 
@@ -108,12 +134,21 @@ export default function IngredientsPage() {
       </div>
 
       {list.isLoading ? <p className="text-sm text-muted-foreground">Laster…</p> : null}
+      {freezer.error ? (
+        <p role="alert" className="rounded-xl bg-destructive/10 px-3 py-2 text-sm text-destructive">
+          {freezer.error}
+        </p>
+      ) : null}
       {list.error ? (
         <p className="text-sm text-destructive">Kunne ikke laste ingrediensene.</p>
       ) : null}
       {!list.isLoading && !list.error && groups.length === 0 ? (
         <p className="py-8 text-center text-sm text-muted-foreground">
-          {search.trim() || filter !== "all" ? "Ingen ingredienser passer." : "Ingen ingredienser ennå."}
+          {filter === "freezer" && !search.trim()
+            ? "Ingen ingredienser i fryseren. Trykk på snøfnugget ved en ingrediens for å legge den inn."
+            : search.trim() || filter !== "all"
+              ? "Ingen ingredienser passer."
+              : "Ingen ingredienser ennå."}
         </p>
       ) : null}
 
@@ -125,11 +160,11 @@ export default function IngredientsPage() {
             </h2>
             <ul className="grid grid-cols-1 gap-x-6 md:grid-cols-2 xl:grid-cols-3">
               {group.items.map((item) => (
-                <li key={item.id} className="border-b border-border/30">
+                <li key={item.id} className="flex items-center gap-1 border-b border-border/30">
                   <button
                     type="button"
                     className={cn(
-                      "flex min-h-[3.25rem] w-full items-center gap-3 rounded-lg px-1 py-1.5 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/60 active:bg-foreground/5 md:hover:bg-foreground/5",
+                      "flex min-h-[3.25rem] min-w-0 flex-1 items-center gap-3 rounded-lg px-1 py-1.5 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/60 active:bg-foreground/5 md:hover:bg-foreground/5",
                       item.id === selectedId && "bg-primary/10",
                     )}
                     onClick={() => setSheet({ mode: "view", id: item.id })}
@@ -161,8 +196,16 @@ export default function IngredientsPage() {
                       <BookOpen className="size-3.5" aria-hidden="true" />
                       {item.usageCount}
                     </span>
-                    <ChevronRight className="size-4 shrink-0 text-muted-foreground/60" aria-hidden="true" />
+                    <ChevronRight
+                      className="size-4 shrink-0 text-muted-foreground/60 max-sm:hidden"
+                      aria-hidden="true"
+                    />
                   </button>
+                  <FreezerStepper
+                    name={item.name}
+                    count={freezer.byIngredientId.get(item.id)?.quantity ?? 0}
+                    onChange={(delta) => freezer.adjust(item, delta)}
+                  />
                 </li>
               ))}
             </ul>

@@ -1,13 +1,15 @@
 "use client";
 
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
-import { ChevronRight, Pencil } from "lucide-react";
+import { ChevronRight, Pencil, Snowflake } from "lucide-react";
 import { Button, Input, cn } from "@repo/ui";
 
 import { ingredientCategoryLabel } from "../../../lib/shopping";
 import { trpc } from "../../../lib/trpcClient";
 import type { RouterOutputs } from "../../../lib/trpcTypes";
+import { useFreezerIngredients } from "../../../lib/use-freezer-ingredients";
 import { CategoryEmoji } from "../../components/CategoryEmoji";
+import { FreezerStepper } from "../../components/FreezerStepper";
 import { Sheet } from "../../components/Sheet";
 
 type IngredientListItem = RouterOutputs["ingredient"]["list"][number];
@@ -310,6 +312,8 @@ export function IngredientSheet({ target, onTargetChange, ingredients }: Ingredi
             </ul>
           ) : null}
 
+          {ingredient ? <FreezerSection ingredient={ingredient} /> : null}
+
           <section className="space-y-2">
             <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
               Brukes i
@@ -341,5 +345,86 @@ export function IngredientSheet({ target, onTargetChange, ingredients }: Ingredi
         </div>
       )}
     </Sheet>
+  );
+}
+
+/** How many of the ingredient are in the freezer, with a note such as "400 g pakker". */
+function FreezerSection({
+  ingredient,
+}: {
+  ingredient: { id: string; name: string; unit?: string | null; category: string };
+}) {
+  const freezer = useFreezerIngredients();
+  const stock = freezer.byIngredientId.get(ingredient.id);
+  const count = stock?.quantity ?? 0;
+  const [note, setNote] = useState(stock?.note ?? "");
+
+  // Follow the stored note unless it is being typed.
+  const noteRef = useRef<HTMLInputElement | null>(null);
+  useEffect(() => {
+    if (document.activeElement !== noteRef.current) setNote(stock?.note ?? "");
+  }, [stock?.note]);
+
+  const saveNote = () => {
+    if (!stock) return;
+    const next = note.trim();
+    if (next === (stock.note ?? "")) return;
+    // The note alone: the count stays whatever the stepper has made it.
+    freezer.set({ ingredientId: ingredient.id, note: next || null }).catch(() => undefined);
+  };
+
+  return (
+    <section className="space-y-2" aria-labelledby={`freezer-${ingredient.id}`}>
+      <h3
+        id={`freezer-${ingredient.id}`}
+        className="text-xs font-semibold uppercase tracking-wider text-muted-foreground"
+      >
+        Fryseren
+      </h3>
+      <div
+        className={cn(
+          "flex items-center gap-3 rounded-xl border px-3 py-2",
+          count > 0 ? "border-cyan-200 bg-cyan-50/60" : "border-border/50",
+        )}
+      >
+        <Snowflake
+          className={cn("size-5 shrink-0", count > 0 ? "text-cyan-700" : "text-muted-foreground")}
+          aria-hidden="true"
+        />
+        <span className="min-w-0 flex-1 text-sm">
+          {count > 0 ? (
+            <span className="font-medium">Stk/pakker i fryseren</span>
+          ) : (
+            <span className="text-muted-foreground">Ikke i fryseren</span>
+          )}
+        </span>
+        <FreezerStepper
+          name={ingredient.name}
+          count={count}
+          onChange={(delta) => freezer.adjust(ingredient, delta)}
+        />
+      </div>
+      {freezer.error ? (
+        <p role="alert" className="text-sm text-destructive">
+          {freezer.error}
+        </p>
+      ) : null}
+      {stock ? (
+        <Input
+          ref={noteRef}
+          className={fieldClassName}
+          value={note}
+          onChange={(event) => setNote(event.target.value)}
+          onBlur={saveNote}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") event.currentTarget.blur();
+          }}
+          placeholder="Merknad, f.eks. 400 g pakker"
+          aria-label={`Merknad for ${ingredient.name} i fryseren`}
+          maxLength={200}
+          enterKeyHint="done"
+        />
+      ) : null}
+    </section>
   );
 }

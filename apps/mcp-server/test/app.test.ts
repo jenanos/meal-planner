@@ -43,6 +43,7 @@ beforeAll(async () => {
           return { role: ROLES[userId] };
         },
         "freezer.list": () => [],
+        "freezer.ingredientList": () => [],
       }).api,
   });
   http = createServer(app);
@@ -146,6 +147,8 @@ describe("POST /mcp", () => {
       count: 0,
       totalPortions: 0,
       items: [],
+      ingredientCount: 0,
+      ingredients: [],
     });
     expect(logLines.at(-1)).toMatch(
       /^tool=list-freezer user=user-1 ok=true ms=\d+$/,

@@ -1,10 +1,11 @@
 "use client";
 
 import { useRef } from "react";
-import { Pencil } from "lucide-react";
+import { Pencil, Snowflake } from "lucide-react";
 import { Button } from "@repo/ui";
 
 import { describeEveryday, describeHealth } from "../../../lib/scoreLabels";
+import { useFreezerIngredients } from "../../../lib/use-freezer-ingredients";
 import { CATEGORY_LABELS, CategoryEmoji } from "../../components/CategoryEmoji";
 import { Sheet } from "../../components/Sheet";
 import type { RecipeDialogState } from "../hooks/useRecipeDialogState";
@@ -40,6 +41,10 @@ export function RecipeViewSheet({ state }: { state: RecipeDialogState }) {
   const recipe = viewRecipe ?? lastRecipe.current;
 
   const ingredients = (recipe?.ingredients ?? []) as ViewIngredient[];
+  const freezer = useFreezerIngredients({ enabled: isViewDialogOpen });
+  const frozenCount = ingredients.filter(
+    (ingredient) => ingredient.ingredientId && freezer.byIngredientId.has(ingredient.ingredientId),
+  ).length;
   const categoryKey = (recipe?.category ?? "").toUpperCase();
 
   return (
@@ -102,6 +107,14 @@ export function RecipeViewSheet({ state }: { state: RecipeDialogState }) {
                 </span>
               ) : null}
             </h3>
+            {frozenCount > 0 ? (
+              <p className="flex items-center gap-1.5 rounded-lg bg-cyan-50 px-3 py-2 text-sm text-cyan-900">
+                <Snowflake className="size-4 shrink-0" aria-hidden="true" />
+                {frozenCount === 1
+                  ? "1 ingrediens ligger i fryseren og trenger kanskje ikke kjøpes."
+                  : `${frozenCount} ingredienser ligger i fryseren og trenger kanskje ikke kjøpes.`}
+              </p>
+            ) : null}
             {ingredients.length > 0 ? (
               <ul className="divide-y divide-border/40">
                 {ingredients.map((ingredient, index) => (
@@ -114,6 +127,12 @@ export function RecipeViewSheet({ state }: { state: RecipeDialogState }) {
                     </span>
                     <span className="min-w-0">
                       <span className="break-words">{ingredient.name}</span>
+                      {ingredient.ingredientId && freezer.byIngredientId.has(ingredient.ingredientId) ? (
+                        <span className="ml-2 inline-flex items-center gap-1 rounded-full bg-cyan-100 px-2 py-px align-middle text-[11px] font-semibold text-cyan-900">
+                          <Snowflake className="size-3" aria-hidden="true" />
+                          {freezer.byIngredientId.get(ingredient.ingredientId)!.quantity} i fryseren
+                        </span>
+                      ) : null}
                       {ingredient.notes ? (
                         <span className="block text-sm text-muted-foreground">
                           {ingredient.notes}

@@ -18,7 +18,7 @@ The server includes its own OAuth 2.1 + PKCE authorization server so that client
 | Store offers | `get-deal-watchlist`, `set-deal-watch-items`, `remove-deal-watch-items`, `add-shopping-deals`, `remove-shopping-deals` |
 | Extra item catalog | `list-extra-catalog`, `add-extra-catalog-item`, `set-extra-catalog-categories`, `find-duplicate-extra-items`, `merge-extra-catalog-items` |
 | Shopping packages | `list-shopping-packages`, `create-shopping-package`, `update-shopping-package`, `delete-shopping-package`, `add-shopping-package-to-list` |
-| Freezer | `list-freezer`, `set-freezer-item`, `adjust-freezer-portions` |
+| Freezer | `list-freezer`, `set-freezer-item`, `adjust-freezer-portions`, `adjust-freezer-ingredients`, `set-freezer-ingredient`, `suggest-recipes-from-freezer` |
 | Settings | `get-shopping-settings`, `update-shopping-settings`, `create-shopping-store` |
 | Admin: access | `admin-list-allowed-emails`, `admin-add-allowed-email`, `admin-remove-allowed-email` |
 | Admin: users | `admin-list-users`, `admin-set-user-role` |
@@ -34,7 +34,7 @@ It also sends server `instructions` (the domain model in a few lines) and four p
 - **Freezer sync.** `set-week-plan-days` and `generate-week-plan` move freezer portions the way the web planner does: planning a `FREEZER` day takes a portion out (and is refused if there is none), removing one puts it back. Pass `syncFreezer: false` to leave the inventory alone.
 - **Compact results.** Lists return summaries by default; ask for `includeIngredients` / `includeDetails` when the detail is needed.
 - **Errors.** Failures come back with `isError: true` and an `error` message written for the model.
-- **Annotations.** Every tool declares `readOnlyHint` / `destructiveHint` / `idempotentHint`. Anything that can delete data or replace it wholesale is marked destructive — `delete-*`, `merge-*`, `remove-*`, `generate-week-plan`, and also `set-week-plan-days`, `update-recipe`, `update-shopping-package`, `set-freezer-item` and `adjust-freezer-portions` — so clients can ask for confirmation. `admin-delete-household` additionally requires the household's exact name as confirmation.
+- **Annotations.** Every tool declares `readOnlyHint` / `destructiveHint` / `idempotentHint`. Anything that can delete data or replace it wholesale is marked destructive — `delete-*`, `merge-*`, `remove-*`, `generate-week-plan`, and also `set-week-plan-days`, `update-recipe`, `update-shopping-package`, `set-freezer-item`, `adjust-freezer-portions`, `set-freezer-ingredient` and `adjust-freezer-ingredients` — so clients can ask for confirmation. `admin-delete-household` additionally requires the household's exact name as confirmation.
 - **Concurrency.** `set-week-plan-days` and `generate-week-plan` are a single API call (`planner.setWeekPlanDays` / `planner.generateWeekPlan`) that changes the days and the freezer portions in one database transaction, under a lock on the household's week. Parallel edits of different days all survive — whether they come from MCP, the web app or another household member — and the plan and the freezer either both change or neither does.
 - **Weeks beyond the planning horizon.** The API answers such requests with the last plannable week. Read tools pass that on with a `note`; tools that change something refuse instead of touching another week.
 
