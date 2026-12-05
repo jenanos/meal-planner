@@ -808,8 +808,9 @@ describe("store offers", () => {
   it("gathers everything a deal hunt needs in one call", async () => {
     const { api } = fakeApi({
       "deal.watchList": () => [
-        { name: "Gulost", note: null },
-        { name: "Kaffe", note: "Evergood, under 45 kr" },
+        { name: "Gulost", note: null, active: true },
+        { name: "Kaffe", note: "Evergood, under 45 kr", active: true },
+        { name: "Smør", note: "under 40 kr", active: false },
       ],
       "deal.list": () => [
         {
@@ -839,6 +840,8 @@ describe("store offers", () => {
         { name: "Gulost" },
         { name: "Kaffe", note: "Evergood, under 45 kr" },
       ],
+      // Paused items are named, so they are not hunted for or re-added.
+      paused: ["Smør"],
       activeDeals: [
         {
           name: "Kaffe",

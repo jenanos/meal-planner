@@ -24,6 +24,7 @@ const { prismaMock } = vi.hoisted(() => ({
       findMany: vi.fn(),
       findUnique: vi.fn(),
       upsert: vi.fn(),
+      update: vi.fn(),
       deleteMany: vi.fn(),
     },
     $transaction: vi.fn(),
@@ -289,6 +290,104 @@ describe("deal watchlist", () => {
       ["Gulost", { note: null }],
       ["Smør", { note: "under 40 kr" }],
     ]);
+  });
+
+  it("starts new items active, and pauses or resumes only when asked", async () => {
+    prismaMock.dealWatchItem.upsert.mockImplementation(async (args: any) => ({
+      name: args.create.name,
+      note: null,
+      active: args.update.active ?? true,
+    }));
+
+    const { saved } = await createCaller().watchSet({
+      items: [{ name: "Kaffe", active: false }, { name: "Gulost" }],
+    });
+
+    const calls = prismaMock.dealWatchItem.upsert.mock.calls.map(
+      ([args]: any[]) => [args.create.active, args.update],
+    );
+    expect(calls).toEqual([
+      [false, { active: false }],
+      [true, {}],
+    ]);
+    expect(saved).toEqual([
+      { name: "Kaffe", note: null, active: false },
+      { name: "Gulost", note: null, active: true },
+    ]);
+  });
+
+  it("pauses an item without touching its name or note", async () => {
+    prismaMock.dealWatchItem.findUnique.mockResolvedValue({
+      id: "w1",
+      name: "Kaffe",
+      note: "Evergood",
+      active: true,
+    });
+    prismaMock.dealWatchItem.update.mockImplementation(async (args: any) => ({
+      name: "Kaffe",
+      note: "Evergood",
+      active: true,
+      ...args.data,
+    }));
+
+    const result = await createCaller().watchUpdate({
+      name: "Kaffe",
+      active: false,
+    });
+
+    expect(prismaMock.dealWatchItem.update).toHaveBeenCalledWith({
+      where: { id: "w1" },
+      data: { active: false },
+    });
+    expect(result).toEqual({ name: "Kaffe", note: "Evergood", active: false });
+  });
+
+  it("renames an item, but not onto another one", async () => {
+    prismaMock.dealWatchItem.findUnique
+      .mockResolvedValueOnce({ id: "w1", name: "Kafe", note: null, active: true })
+      .mockResolvedValueOnce({ id: "w2" });
+
+    await expect(
+      createCaller().watchUpdate({ name: "Kafe", newName: "Kaffe" }),
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(prismaMock.dealWatchItem.update).not.toHaveBeenCalled();
+  });
+
+  it("lets an item be respelt in another case", async () => {
+    prismaMock.dealWatchItem.findUnique.mockResolvedValueOnce({
+      id: "w1",
+      name: "kaffe",
+      note: null,
+      active: true,
+    });
+    prismaMock.dealWatchItem.update.mockImplementation(async (args: any) => ({
+      name: "kaffe",
+      note: null,
+      active: true,
+      ...args.data,
+    }));
+
+    const result = await createCaller().watchUpdate({
+      name: "kaffe",
+      newName: "Kaffe",
+      note: "  ",
+    });
+
+    // Only the item itself was looked up: no clash check for a respelling.
+    expect(prismaMock.dealWatchItem.findUnique).toHaveBeenCalledTimes(1);
+    expect(prismaMock.dealWatchItem.update).toHaveBeenCalledWith({
+      where: { id: "w1" },
+      data: { name: "Kaffe", note: null },
+    });
+    expect(result.name).toBe("Kaffe");
+  });
+
+  it("reports an item that is not on the watchlist", async () => {
+    prismaMock.dealWatchItem.findUnique.mockResolvedValue(null);
+
+    await expect(
+      createCaller().watchUpdate({ name: "Kaffe", active: true }),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
   });
 
   it("reports which names were not on the watchlist", async () => {

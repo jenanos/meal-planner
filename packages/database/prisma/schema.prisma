@@ -525,6 +525,9 @@ model DealWatchItem {
   name        String   @db.Citext
   // Free text: preferred brand, pack size, the price that counts as a good offer.
   note        String?
+  // Paused items stay on the list but are left out of the deal hunt, e.g.
+  // while the cupboard is still full from the last offer.
+  active      Boolean  @default(true)
   householdId String   @db.Uuid
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
