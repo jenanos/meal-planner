@@ -56,27 +56,44 @@ export default function DealsPage() {
     onSettled: () => utils.deal.watchList.invalidate(),
   });
 
-  // The eye flips at once; the list is put right if the server says no.
-  const toggleMutation = trpc.deal.watchUpdate.useMutation({
-    onMutate: async ({ name, active }) => {
-      await utils.deal.watchList.cancel();
-      const previous = utils.deal.watchList.getData();
-      utils.deal.watchList.setData(undefined, (list) =>
-        list?.map((item) =>
-          key(item.name) === key(name)
-            ? { ...item, active: active ?? item.active }
-            : item,
-        ),
-      );
-      return { previous };
-    },
-    onError: (_error, _input, context) => {
-      if (context?.previous) {
-        utils.deal.watchList.setData(undefined, context.previous);
+  // The eye flips at once. Updates for one item go to the server one at a
+  // time, and only the latest choice counts: a quick off-on cannot land in
+  // the wrong order and leave the item paused.
+  const toggleMutation = trpc.deal.watchUpdate.useMutation();
+  const toggles = useRef(new Map<string, { want: boolean }>());
+
+  const setActive = (name: string, active: boolean) => {
+    void utils.deal.watchList.cancel();
+    utils.deal.watchList.setData(undefined, (list) =>
+      list?.map((item) =>
+        key(item.name) === key(name) ? { ...item, active } : item,
+      ),
+    );
+
+    const pending = toggles.current.get(key(name));
+    if (pending) {
+      pending.want = active;
+      return;
+    }
+    const entry = { want: active };
+    toggles.current.set(key(name), entry);
+    void (async () => {
+      let sent: boolean | undefined;
+      try {
+        while (sent !== entry.want) {
+          sent = entry.want;
+          await toggleMutation.mutateAsync({ name, active: sent });
+        }
+      } catch {
+        // The reload below puts the list back to what the server has.
+      } finally {
+        toggles.current.delete(key(name));
+        if (toggles.current.size === 0) {
+          await utils.deal.watchList.invalidate();
+        }
       }
-    },
-    onSettled: () => utils.deal.watchList.invalidate(),
-  });
+    })();
+  };
 
   const submitNew = (event: FormEvent) => {
     event.preventDefault();
@@ -86,7 +103,7 @@ export default function DealsPage() {
     if (existing) {
       // Already there: adding it again means "watch it", so switch it on.
       if (!existing.active) {
-        toggleMutation.mutate({ name: existing.name, active: true });
+        setActive(existing.name, true);
       }
       setNewName("");
       setAddError(null);
@@ -158,12 +175,7 @@ export default function DealsPage() {
               key={item.name}
               item={item}
               deal={dealsByName.get(key(item.name))}
-              onToggle={() =>
-                toggleMutation.mutate({
-                  name: item.name,
-                  active: !item.active,
-                })
-              }
+              onToggle={() => setActive(item.name, !item.active)}
               onOpen={() => setEditing(item)}
             />
           ))}
