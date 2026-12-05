@@ -61,7 +61,8 @@ WORKDIR /app
 ## write its cache (.next/cache), same pattern as apps/admin.
 COPY --from=builder --chown=node:node /app/apps/web/.next/standalone ./
 COPY --from=builder --chown=node:node /app/apps/web/.next/static ./apps/web/.next/static
-# public folder is optional; copy if it exists in future
+# Static assets (PWA icons) are not part of the standalone output.
+COPY --from=builder --chown=node:node /app/apps/web/public ./apps/web/public
 
 # Built-in unprivileged user from the node image (uid/gid 1000)
 USER node
