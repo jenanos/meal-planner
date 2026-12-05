@@ -134,6 +134,11 @@ export default function IngredientsPage() {
       </div>
 
       {list.isLoading ? <p className="text-sm text-muted-foreground">Laster…</p> : null}
+      {freezer.error ? (
+        <p role="alert" className="rounded-xl bg-destructive/10 px-3 py-2 text-sm text-destructive">
+          {freezer.error}
+        </p>
+      ) : null}
       {list.error ? (
         <p className="text-sm text-destructive">Kunne ikke laste ingrediensene.</p>
       ) : null}

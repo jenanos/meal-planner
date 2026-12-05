@@ -53,13 +53,22 @@ type IngredientRef = { ingredientId?: string; name?: string };
  * ambiguous names at once and nothing is half-done.
  */
 async function resolveIngredients(api: MealsApi, refs: IngredientRef[]) {
-  const needsLookup = refs.some((ref) => !ref.ingredientId);
-  const all = needsLookup ? await api.ingredient.list.query() : [];
+  // IDs are checked too: an unknown one would otherwise fail halfway through
+  // a batch, after the earlier lines were already written.
+  const all = await api.ingredient.list.query();
+  const byId = new Map(all.map((ingredient) => [ingredient.id, ingredient]));
   const resolved: { ingredientId: string; name: string | null }[] = [];
-  const problems: { name: string; reason: string; candidates?: string[] }[] = [];
+  const problems: {
+    name?: string;
+    ingredientId?: string;
+    reason: string;
+    candidates?: string[];
+  }[] = [];
   for (const ref of refs) {
     if (ref.ingredientId) {
-      resolved.push({ ingredientId: ref.ingredientId, name: ref.name ?? null });
+      const known = byId.get(ref.ingredientId);
+      if (known) resolved.push({ ingredientId: known.id, name: known.name });
+      else problems.push({ ingredientId: ref.ingredientId, reason: "ukjent ingrediens-ID" });
       continue;
     }
     const name = ref.name?.trim();
@@ -214,9 +223,10 @@ export function registerFreezerTools(ctx: ToolContext) {
         });
         let current = result.item;
         if (item.note !== undefined && current) {
+          // Note only: the count is left to the adjustment above, so a
+          // concurrent change to it is not overwritten.
           current = await api.freezer.ingredientSet.mutate({
             ingredientId,
-            quantity: current.quantity,
             note: item.note,
           });
         }
@@ -277,21 +287,25 @@ export function registerFreezerTools(ctx: ToolContext) {
       }
       const [ref] = await resolveIngredients(api, [{ ingredientId, name }]);
       const id = ref!.ingredientId;
-      let quantity = count;
-      if (quantity === undefined) {
-        const current = (await api.freezer.ingredientList.query()).find(
+      if (count === undefined) {
+        const inFreezer = (await api.freezer.ingredientList.query()).some(
           (item) => item.ingredientId === id,
         );
-        if (!current) {
+        if (!inFreezer) {
           throw new ToolError(
             "Ingrediensen ligger ikke i fryseren. Oppgi count for å legge den inn.",
           );
         }
-        quantity = current.quantity;
       }
+      if (count === 0) {
+        await api.freezer.ingredientRemove.mutate({ ingredientId: id });
+        return { item: null, removedIngredientId: id };
+      }
+      // Without count only the note and dates change; the stored count is
+      // left alone rather than written back.
       const item = await api.freezer.ingredientSet.mutate({
         ingredientId: id,
-        quantity,
+        ...(count !== undefined ? { quantity: count } : {}),
         ...(note !== undefined ? { note } : {}),
         ...(frozenAt ? { frozenAt: toApiDateTime(frozenAt) } : {}),
         ...(expiresAt !== undefined

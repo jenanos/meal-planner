@@ -119,7 +119,12 @@ export function rankFreezerMatches(
         mainIngredientInFreezer,
         matchCount: frozen.length,
         ingredientCount: recipe.ingredients.length,
-        coverage: frozen.length / Math.max(shopping.length, frozen.length, 1),
+        // Share of what would otherwise have to be bought; a frozen pantry
+        // item does not save a trip to the shop.
+        coverage:
+          shopping.length === 0
+            ? 0
+            : shopping.filter((ri) => freezer.has(ri.ingredientId)).length / shopping.length,
         lastUsed: recipe.lastUsed,
       };
     })
@@ -273,30 +278,52 @@ export const freezerRouter = router({
    */
   ingredientSet: protectedProcedure.input(FreezerIngredientSet).mutation(async ({ input, ctx }) => {
     const householdId = ctx.householdId;
-    const where = { ingredientId_householdId: { ingredientId: input.ingredientId, householdId } };
+    const { ingredientId } = input;
+    const where = { ingredientId_householdId: { ingredientId, householdId } };
+    const include = { ingredient: { select: ingredientSelect } } as const;
 
-    if (input.quantity <= 0) {
-      await prisma.freezerIngredient.deleteMany({
-        where: { ingredientId: input.ingredientId, householdId },
-      });
+    if (input.quantity !== undefined && input.quantity <= 0) {
+      await prisma.freezerIngredient.deleteMany({ where: { ingredientId, householdId } });
       return null;
     }
 
-    const data = {
-      quantity: input.quantity,
+    const metadata = {
       ...(input.note !== undefined ? { note: input.note || null } : {}),
       ...(input.frozenAt != null ? { frozenAt: new Date(input.frozenAt) } : {}),
       ...(input.expiresAt !== undefined
         ? { expiresAt: input.expiresAt ? new Date(input.expiresAt) : null }
         : {}),
     };
-    const item = await prisma.freezerIngredient.upsert({
+
+    if (input.quantity === undefined) {
+      // Only what was sent changes; the count is never written back, and
+      // stock that was taken out meanwhile is not brought back.
+      const updated = await prisma.freezerIngredient.updateMany({
+        where: { ingredientId, householdId },
+        data: metadata,
+      });
+      if (updated.count === 0) {
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message: "Ingrediensen ligger ikke i fryseren.",
+        });
+      }
+      return serializeIngredient(
+        await prisma.freezerIngredient.findUniqueOrThrow({ where, include }),
+      );
+    }
+
+    // No nested read inside the upsert, so Prisma runs it as one native
+    // INSERT ... ON CONFLICT and two first adds cannot collide.
+    const data = { quantity: input.quantity, ...metadata };
+    await prisma.freezerIngredient.upsert({
       where,
       update: data,
-      create: { ingredientId: input.ingredientId, householdId, ...data },
-      include: { ingredient: { select: ingredientSelect } },
+      create: { ingredientId, householdId, ...data },
     });
-    return serializeIngredient(item);
+    return serializeIngredient(
+      await prisma.freezerIngredient.findUniqueOrThrow({ where, include }),
+    );
   }),
 
   /**
@@ -312,13 +339,18 @@ export const freezerRouter = router({
       const include = { ingredient: { select: ingredientSelect } } as const;
 
       if (delta > 0) {
-        const item = await prisma.freezerIngredient.upsert({
+        // A native upsert (no nested read), so concurrent first adds add up
+        // instead of one failing on the unique constraint.
+        const row = await prisma.freezerIngredient.upsert({
           where: { ingredientId_householdId: { ingredientId, householdId } },
           update: { quantity: { increment: delta } },
           create: { ingredientId, householdId, quantity: delta },
+        });
+        const item = await prisma.freezerIngredient.findUniqueOrThrow({
+          where: { id: row.id },
           include,
         });
-        return { item: serializeIngredient(item), quantity: item.quantity, changed: delta };
+        return { item: serializeIngredient(item), quantity: row.quantity, changed: delta };
       }
 
       const take = -delta;

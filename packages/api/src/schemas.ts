@@ -335,7 +335,9 @@ export type FreezerItemUpdateDates = z.infer<typeof FreezerItemUpdateDates>;
 // Raw ingredients in the freezer, counted in whole pieces or packs.
 export const FreezerIngredientSet = z.object({
   ingredientId: z.string().uuid(),
-  quantity: z.number().int().min(0).max(999),
+  // Omitted: change only the note and dates of stock that is already there,
+  // leaving the count to whatever adjustments have made it.
+  quantity: z.number().int().min(0).max(999).optional(),
   note: z.string().trim().max(200).nullable().optional(),
   frozenAt: z.string().datetime().optional(),
   expiresAt: z.string().datetime().nullable().optional(),

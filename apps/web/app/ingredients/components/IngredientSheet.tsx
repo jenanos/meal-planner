@@ -369,7 +369,8 @@ function FreezerSection({
     if (!stock) return;
     const next = note.trim();
     if (next === (stock.note ?? "")) return;
-    freezer.set({ ingredientId: ingredient.id, quantity: stock.quantity, note: next || null });
+    // The note alone: the count stays whatever the stepper has made it.
+    freezer.set({ ingredientId: ingredient.id, note: next || null }).catch(() => undefined);
   };
 
   return (
@@ -403,10 +404,15 @@ function FreezerSection({
           onChange={(delta) => freezer.adjust(ingredient, delta)}
         />
       </div>
+      {freezer.error ? (
+        <p role="alert" className="text-sm text-destructive">
+          {freezer.error}
+        </p>
+      ) : null}
       {stock ? (
         <Input
           ref={noteRef}
-          className="h-10 text-sm"
+          className={fieldClassName}
           value={note}
           onChange={(event) => setNote(event.target.value)}
           onBlur={saveNote}

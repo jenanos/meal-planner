@@ -423,22 +423,22 @@ describe("freezer router – ingredients", () => {
   });
 
   it("adds to an ingredient's stock, creating it when missing", async () => {
-    prismaMock.freezerIngredient.upsert.mockResolvedValueOnce(frozenMince(10));
+    prismaMock.freezerIngredient.upsert.mockResolvedValueOnce({ id: "row-1", quantity: 10 });
+    prismaMock.freezerIngredient.findUniqueOrThrow.mockResolvedValueOnce(frozenMince(10));
 
     const result = await createCaller().ingredientAdjust({
       ingredientId: MINCE_ID,
       delta: 10,
     });
 
-    expect(prismaMock.freezerIngredient.upsert).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: {
-          ingredientId_householdId: { ingredientId: MINCE_ID, householdId: HOUSEHOLD_ID },
-        },
-        update: { quantity: { increment: 10 } },
-        create: { ingredientId: MINCE_ID, householdId: HOUSEHOLD_ID, quantity: 10 },
-      }),
-    );
+    // Exactly these keys and no nested read, so Prisma can run a native upsert.
+    expect(prismaMock.freezerIngredient.upsert).toHaveBeenCalledWith({
+      where: {
+        ingredientId_householdId: { ingredientId: MINCE_ID, householdId: HOUSEHOLD_ID },
+      },
+      update: { quantity: { increment: 10 } },
+      create: { ingredientId: MINCE_ID, householdId: HOUSEHOLD_ID, quantity: 10 },
+    });
     expect(result).toMatchObject({ quantity: 10, changed: 10 });
   });
 
@@ -513,7 +513,8 @@ describe("freezer router – ingredients", () => {
   });
 
   it("sets quantity, note and dates, and removes on zero", async () => {
-    prismaMock.freezerIngredient.upsert.mockResolvedValueOnce({
+    prismaMock.freezerIngredient.upsert.mockResolvedValueOnce({ id: "row-1" });
+    prismaMock.freezerIngredient.findUniqueOrThrow.mockResolvedValueOnce({
       ...frozenMince(4),
       note: "400 g pakker",
     });
@@ -525,11 +526,19 @@ describe("freezer router – ingredients", () => {
       expiresAt: null,
     });
 
-    expect(prismaMock.freezerIngredient.upsert).toHaveBeenCalledWith(
-      expect.objectContaining({
-        update: { quantity: 4, note: "400 g pakker", expiresAt: null },
-      }),
-    );
+    expect(prismaMock.freezerIngredient.upsert).toHaveBeenCalledWith({
+      where: {
+        ingredientId_householdId: { ingredientId: MINCE_ID, householdId: HOUSEHOLD_ID },
+      },
+      update: { quantity: 4, note: "400 g pakker", expiresAt: null },
+      create: {
+        ingredientId: MINCE_ID,
+        householdId: HOUSEHOLD_ID,
+        quantity: 4,
+        note: "400 g pakker",
+        expiresAt: null,
+      },
+    });
     expect(result).toMatchObject({ quantity: 4, note: "400 g pakker" });
 
     const removed = await createCaller().ingredientSet({
@@ -540,6 +549,32 @@ describe("freezer router – ingredients", () => {
     expect(prismaMock.freezerIngredient.deleteMany).toHaveBeenCalledWith({
       where: { ingredientId: MINCE_ID, householdId: HOUSEHOLD_ID },
     });
+  });
+
+  it("changes only the note when no quantity is sent, never the count", async () => {
+    prismaMock.freezerIngredient.updateMany.mockResolvedValueOnce({ count: 1 });
+    prismaMock.freezerIngredient.findUniqueOrThrow.mockResolvedValueOnce({
+      ...frozenMince(9),
+      note: "800 g",
+    });
+
+    const result = await createCaller().ingredientSet({ ingredientId: MINCE_ID, note: "800 g" });
+
+    expect(prismaMock.freezerIngredient.updateMany).toHaveBeenCalledWith({
+      where: { ingredientId: MINCE_ID, householdId: HOUSEHOLD_ID },
+      data: { note: "800 g" },
+    });
+    expect(prismaMock.freezerIngredient.upsert).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ quantity: 9, note: "800 g" });
+  });
+
+  it("does not bring back stock that was taken out when only the note changes", async () => {
+    prismaMock.freezerIngredient.updateMany.mockResolvedValueOnce({ count: 0 });
+
+    await expect(
+      createCaller().ingredientSet({ ingredientId: MINCE_ID, note: "800 g" }),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect(prismaMock.freezerIngredient.upsert).not.toHaveBeenCalled();
   });
 
   it("finds no recipe matches with an empty freezer, without reading recipes", async () => {

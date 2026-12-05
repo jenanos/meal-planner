@@ -641,16 +641,18 @@ export default function PlannerPage() {
   // Handler for selecting recipe from modal
   const handleSelectRecipeFromModal = useCallback(
     async (recipe: RecipeDTO, dayIndex: number) => {
-      const oldEntry = week[dayIndex];
-      const newWeek = [...week];
+      // The picker can be open on a day in next week, not only this one.
+      const sourceWeek = getWeekForOffset(editingWeekOffset);
+      const oldEntry = sourceWeek[dayIndex];
+      const newWeek = [...sourceWeek];
       newWeek[dayIndex] = { type: "RECIPE", recipe };
-      const ok = await commitWeekPlan(newWeek);
+      const ok = await commitWeekPlan(newWeek, getWeekStartForOffset(editingWeekOffset));
       // Only restore freezer inventory if save succeeded
       if (ok && oldEntry?.type === "FREEZER") {
         freezerIncrement.mutate({ recipeId: oldEntry.recipe.id });
       }
     },
-    [week, commitWeekPlan, freezerIncrement],
+    [getWeekForOffset, getWeekStartForOffset, editingWeekOffset, commitWeekPlan, freezerIncrement],
   );
 
   // Handler for selecting a freezer meal from modal

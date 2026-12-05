@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { trpc } from "../../lib/trpcClient";
 import { Button, Input, ScrollArea, cn } from "@repo/ui";
 import { Snowflake } from "lucide-react";
@@ -32,6 +32,19 @@ function formatDate(iso: string) {
 
 function toInputDate(iso: string) {
   return iso.slice(0, 10);
+}
+
+/** The calendar day an ISO time falls on here, as `YYYY-MM-DD`, matching formatDate. */
+function toLocalInputDate(iso: string) {
+  const date = new Date(iso);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+/** Local midnight of a `YYYY-MM-DD` day, as ISO, so it reads back as the same day. */
+function fromLocalInputDate(value: string) {
+  const [year, month, day] = value.split("-").map(Number);
+  return new Date(year!, month! - 1, day!).toISOString();
 }
 
 function isExpired(expiresAt: string) {
@@ -275,6 +288,11 @@ function FreezerIngredientSection({
       >
         Ingredienser
       </h2>
+      {freezer.error ? (
+        <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
+          {freezer.error}
+        </p>
+      ) : null}
       {freezer.isLoading ? null : freezer.items.length === 0 ? (
         <p className="text-center text-muted-foreground py-4 text-sm">
           Ingen ingredienser i fryseren. Legg inn råvarer som kjøttdeig eller fisk med
@@ -317,14 +335,19 @@ function FreezerIngredientSection({
               {editingNoteFor === item.ingredientId && (
                 <IngredientDetailsEditor
                   item={item}
-                  onSave={(changes) => {
-                    freezer.set({ ingredientId: item.ingredientId, quantity: item.quantity, ...changes });
-                    setEditingNoteFor(null);
-                  }}
-                  onRemove={() => {
-                    freezer.set({ ingredientId: item.ingredientId, quantity: 0 });
-                    setEditingNoteFor(null);
-                  }}
+                  // Only what was edited is sent, and never the count, so the
+                  // stepper's taps are not undone. The editor stays open until
+                  // the save has gone through.
+                  onSave={(changes) =>
+                    freezer
+                      .set({ ingredientId: item.ingredientId, ...changes })
+                      .then(() => setEditingNoteFor(null))
+                  }
+                  onRemove={() =>
+                    freezer
+                      .set({ ingredientId: item.ingredientId, quantity: 0 })
+                      .then(() => setEditingNoteFor(null))
+                  }
                   onCancel={() => setEditingNoteFor(null)}
                 />
               )}
@@ -343,13 +366,41 @@ function IngredientDetailsEditor({
   onCancel,
 }: {
   item: FreezerIngredient;
-  onSave: (changes: { note: string | null; frozenAt: string; expiresAt: string | null }) => void;
-  onRemove: () => void;
+  onSave: (changes: { note?: string | null; frozenAt?: string; expiresAt?: string | null }) => Promise<unknown>;
+  onRemove: () => Promise<unknown>;
   onCancel: () => void;
 }) {
-  const [note, setNote] = useState(item.note ?? "");
-  const [frozenAt, setFrozenAt] = useState(toInputDate(item.frozenAt));
-  const [expiresAt, setExpiresAt] = useState(item.expiresAt ? toInputDate(item.expiresAt) : "");
+  const id = useId();
+  const initial = {
+    note: item.note ?? "",
+    frozenAt: toLocalInputDate(item.frozenAt),
+    expiresAt: item.expiresAt ? toLocalInputDate(item.expiresAt) : "",
+  };
+  const [note, setNote] = useState(initial.note);
+  const [frozenAt, setFrozenAt] = useState(initial.frozenAt);
+  const [expiresAt, setExpiresAt] = useState(initial.expiresAt);
+  const [saving, setSaving] = useState(false);
+
+  const submit = (action: () => Promise<unknown>) => {
+    setSaving(true);
+    action()
+      .catch(() => undefined)
+      .finally(() => setSaving(false));
+  };
+
+  const save = () => {
+    const changes: { note?: string | null; frozenAt?: string; expiresAt?: string | null } = {};
+    if (note.trim() !== initial.note) changes.note = note.trim() || null;
+    if (frozenAt && frozenAt !== initial.frozenAt) changes.frozenAt = fromLocalInputDate(frozenAt);
+    if (expiresAt !== initial.expiresAt) {
+      changes.expiresAt = expiresAt ? fromLocalInputDate(expiresAt) : null;
+    }
+    if (Object.keys(changes).length === 0) {
+      onCancel();
+      return;
+    }
+    submit(() => onSave(changes));
+  };
 
   return (
     <div className="mt-2 space-y-2 border-t pt-2">
@@ -359,48 +410,47 @@ function IngredientDetailsEditor({
         placeholder="Merknad, f.eks. 400 g pakker"
         maxLength={200}
         aria-label="Merknad"
+        className="text-base"
       />
       <div className="flex flex-wrap items-end gap-3">
         <div className="space-y-1">
-          <label className="text-xs text-muted-foreground">Frosset dato</label>
+          <label htmlFor={`${id}-frozen`} className="text-xs text-muted-foreground">
+            Frosset dato
+          </label>
           <input
+            id={`${id}-frozen`}
             type="date"
-            className="block rounded border px-2 py-1 text-sm"
+            className="block rounded border px-2 py-1 text-base"
             value={frozenAt}
             onChange={(e) => setFrozenAt(e.target.value)}
           />
         </div>
         <div className="space-y-1">
-          <label className="text-xs text-muted-foreground">Utløpsdato (valgfri)</label>
+          <label htmlFor={`${id}-expires`} className="text-xs text-muted-foreground">
+            Utløpsdato (valgfri)
+          </label>
           <input
+            id={`${id}-expires`}
             type="date"
-            className="block rounded border px-2 py-1 text-sm"
+            className="block rounded border px-2 py-1 text-base"
             value={expiresAt}
             onChange={(e) => setExpiresAt(e.target.value)}
           />
         </div>
       </div>
       <div className="flex flex-wrap gap-2">
-        <Button
-          size="sm"
-          onClick={() =>
-            onSave({
-              note: note.trim() || null,
-              frozenAt: new Date(frozenAt || item.frozenAt).toISOString(),
-              expiresAt: expiresAt ? new Date(expiresAt).toISOString() : null,
-            })
-          }
-        >
-          Lagre
+        <Button size="sm" disabled={saving} onClick={save}>
+          {saving ? "Lagrer…" : "Lagre"}
         </Button>
-        <Button size="sm" variant="ghost" onClick={onCancel}>
+        <Button size="sm" variant="ghost" disabled={saving} onClick={onCancel}>
           Avbryt
         </Button>
         <Button
           size="sm"
           variant="ghost"
+          disabled={saving}
           className="ml-auto text-red-600 hover:bg-red-50 hover:text-red-700"
-          onClick={onRemove}
+          onClick={() => submit(onRemove)}
         >
           Fjern fra fryseren
         </Button>

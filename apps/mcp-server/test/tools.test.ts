@@ -1003,8 +1003,12 @@ describe("freezer and settings", () => {
         const ingredient = [MINCE, SALMON].find((i) => i.id === ingredientId)!;
         return { item: frozen(ingredient, quantity), quantity, changed: delta };
       },
-      "freezer.ingredientSet": ({ ingredientId, quantity, note }) =>
-        frozen([MINCE, SALMON].find((i) => i.id === ingredientId)!, quantity, note),
+      "freezer.ingredientSet": ({ ingredientId, note }) =>
+        frozen(
+          [MINCE, SALMON].find((i) => i.id === ingredientId)!,
+          stock.get(ingredientId)!,
+          note,
+        ),
     });
     const { call } = await connect({ api });
 
@@ -1021,7 +1025,7 @@ describe("freezer and settings", () => {
       { ingredientId: SALMON.id, delta: 4 },
     ]);
     expect(callsTo("freezer.ingredientSet")).toEqual([
-      { ingredientId: MINCE.id, quantity: 10, note: "400 g pakker" },
+      { ingredientId: MINCE.id, note: "400 g pakker" },
     ]);
     expect(data.items).toEqual([
       {
@@ -1063,8 +1067,45 @@ describe("freezer and settings", () => {
     expect(callsTo("freezer.ingredientAdjust")).toEqual([]);
   });
 
+  it("rejects unknown ingredient IDs before writing anything", async () => {
+    const { api, callsTo } = fakeApi({
+      "ingredient.list": () => [MINCE, SALMON],
+    });
+    const { call } = await connect({ api });
+
+    const { data, isError } = await call("adjust-freezer-ingredients", {
+      items: [
+        { ingredientId: MINCE.id, delta: 2 },
+        { ingredientId: "00000000-0000-0000-0000-00000000dead", delta: 1 },
+      ],
+    });
+
+    expect(isError).toBe(true);
+    expect(data.unresolved).toEqual([
+      {
+        ingredientId: "00000000-0000-0000-0000-00000000dead",
+        reason: "ukjent ingrediens-ID",
+      },
+    ]);
+    expect(callsTo("freezer.ingredientAdjust")).toEqual([]);
+  });
+
+  it("removes an ingredient from the freezer with count 0", async () => {
+    const { api, callsTo } = fakeApi({
+      "ingredient.list": () => [MINCE],
+      "freezer.ingredientRemove": () => ({ success: true }),
+    });
+    const { call } = await connect({ api });
+
+    const { data } = await call("set-freezer-ingredient", { name: "Kjøttdeig", count: 0 });
+
+    expect(callsTo("freezer.ingredientRemove")).toEqual([{ ingredientId: MINCE.id }]);
+    expect(data).toEqual({ item: null, removedIngredientId: MINCE.id });
+  });
+
   it("warns when fewer ingredients were taken out than asked for", async () => {
     const { api } = fakeApi({
+      "ingredient.list": () => [MINCE],
       "freezer.ingredientAdjust": () => ({ item: null, quantity: 0, changed: -2 }),
     });
     const { call } = await connect({ api });
@@ -1081,7 +1122,7 @@ describe("freezer and settings", () => {
     const { api, callsTo } = fakeApi({
       "ingredient.list": () => [MINCE, SALMON],
       "freezer.ingredientList": () => [frozen(MINCE, 6)],
-      "freezer.ingredientSet": ({ quantity, note }) => frozen(MINCE, quantity, note),
+      "freezer.ingredientSet": ({ note }) => frozen(MINCE, 6, note),
     });
     const { call } = await connect({ api });
 
@@ -1090,8 +1131,9 @@ describe("freezer and settings", () => {
       note: "800 g",
     });
 
+    // The count is not sent, so the API leaves it as it is.
     expect(callsTo("freezer.ingredientSet")).toEqual([
-      { ingredientId: MINCE.id, quantity: 6, note: "800 g" },
+      { ingredientId: MINCE.id, note: "800 g" },
     ]);
     expect(data.item).toMatchObject({ count: 6, note: "800 g" });
   });
