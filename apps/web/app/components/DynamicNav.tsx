@@ -7,6 +7,7 @@ import {
   BookOpen,
   Carrot,
   Snowflake,
+  Eye,
   Settings,
   ShieldCheck,
 } from "lucide-react";
@@ -19,6 +20,7 @@ const BASE_NAV_ITEMS: NavItem[] = [
   { href: "/recipes", label: "Oppskrifter", icon: BookOpen, primary: true },
   { href: "/ingredients", label: "Ingredienser", icon: Carrot },
   { href: "/freezer", label: "Fryseren", icon: Snowflake },
+  { href: "/deals", label: "Tilbudsvarsler", icon: Eye },
   { href: "/settings", label: "Innstillinger", icon: Settings },
 ];
 

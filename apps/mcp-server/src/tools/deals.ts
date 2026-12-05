@@ -22,6 +22,7 @@ export function registerDealTools(ctx: ToolContext) {
       title: "Hent tilbudsvarsler",
       description:
         "Utgangspunktet for tilbudsjakt: varene husholdningen vil ha beskjed om når de er på tilbud (watchlist, med ønsker om merke, størrelse eller pris i note), " +
+        "varer som er satt på pause (paused – f.eks. fordi skapet er fullt etter forrige tilbud; ikke let etter tilbud på disse), " +
         "tilbudene som allerede står på handlelisten (activeDeals), husholdningens butikker og dagens dato. " +
         "Selve tilbudene må du finne selv i butikkenes tilbudsaviser (nettsøk) – serveren henter dem ikke.",
       kind: "read",
@@ -34,11 +35,15 @@ export function registerDealTools(ctx: ToolContext) {
         api.deal.list.query(),
         api.planner.shoppingSettings.query(),
       ]);
-      return {
+      const paused = watchlist.filter((item) => !item.active);
+      return compact({
         today: todayIn(ctx.timeZone, ctx.now()),
-        watchlist: watchlist.map((item) =>
-          compact({ name: item.name, note: item.note ?? undefined }),
-        ),
+        watchlist: watchlist
+          .filter((item) => item.active)
+          .map((item) =>
+            compact({ name: item.name, note: item.note ?? undefined }),
+          ),
+        paused: paused.length ? paused.map((item) => item.name) : undefined,
         activeDeals: deals.map((deal) =>
           compact({
             name: deal.name,
@@ -52,7 +57,7 @@ export function registerDealTools(ctx: ToolContext) {
           }),
         ),
         stores: settings.stores.map((store) => store.name),
-      };
+      });
     },
   );
 
@@ -63,6 +68,7 @@ export function registerDealTools(ctx: ToolContext) {
       title: "Følg med på tilbud for varer",
       description:
         "Legger varer til i tilbudsvarslene, eller endrer notatet på varer som står der fra før. " +
+        "Med active kan en vare settes på pause (false) eller slås på igjen (true) uten å miste notatet. " +
         "Bruk generelle varenavn («Kaffe», «Gulost») og legg ønsker i note, f.eks. «Evergood eller Friele, under 45 kr for 250 g».",
       kind: "set",
       errorContext: "Kunne ikke lagre tilbudsvarsler",
@@ -79,6 +85,12 @@ export function registerDealTools(ctx: ToolContext) {
                 .describe(
                   "Ønsker om merke, størrelse eller hva som regnes som en god pris. Utelat for å beholde notatet, null for å fjerne det.",
                 ),
+              active: z
+                .boolean()
+                .optional()
+                .describe(
+                  "false setter varen på pause, true slår den på igjen. Utelat for å beholde dagens valg (nye varer er på).",
+                ),
             }),
           )
           .min(1)
@@ -90,7 +102,11 @@ export function registerDealTools(ctx: ToolContext) {
       return {
         ok: true,
         watchlist: saved.map((item) =>
-          compact({ name: item.name, note: item.note ?? undefined }),
+          compact({
+            name: item.name,
+            note: item.note ?? undefined,
+            paused: item.active ? undefined : true,
+          }),
         ),
       };
     },

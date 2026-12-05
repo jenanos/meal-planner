@@ -273,6 +273,8 @@ describe("API coverage", () => {
       "list-ingredients filter: missing-category",
     "planner.extraSuggest": "list-extra-catalog with search",
     "planner.packageSuggest": "list-shopping-packages with search",
+    "deal.watchUpdate":
+      "set-deal-watch-items pauses and resumes; a rename is remove + set",
   };
 
   it("every API procedure is reachable through the MCP server", () => {

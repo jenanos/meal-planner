@@ -1,3 +1,4 @@
+import { TRPCError } from "@trpc/server";
 import { prisma } from "@repo/database";
 import { router, protectedProcedure } from "../trpc.js";
 import {
@@ -5,6 +6,7 @@ import {
   DealSet,
   DealWatchRemove,
   DealWatchSet,
+  DealWatchUpdate,
 } from "../schemas.js";
 
 // Offers run to the end of their last day where the shops are, not in UTC.
@@ -78,6 +80,18 @@ export async function purgeExpiredDeals(householdId: string) {
 
 const sameText = (a: string, b: string) =>
   a.trim().toLowerCase() === b.trim().toLowerCase();
+
+type WatchDTO = { name: string; note: string | null; active: boolean };
+
+const toWatchDTO = (item: WatchDTO): WatchDTO => ({
+  name: item.name,
+  note: item.note,
+  active: item.active,
+});
+
+/** An omitted note keeps the stored one; null or "" clears it. */
+const normaliseNote = (note: string | null | undefined) =>
+  note === undefined ? undefined : note?.trim() || null;
 
 export const dealRouter = router({
   /** Offers currently on the shopping list. */
@@ -250,33 +264,87 @@ export const dealRouter = router({
       return { removed, notFound };
     }),
 
-  /** Products the household wants to hear about when they are on offer. */
+  /**
+   * Products the household wants to hear about when they are on offer.
+   * Paused ones (active: false) are listed too, for the page that turns
+   * them back on; the deal hunt skips them.
+   */
   watchList: protectedProcedure.query(async ({ ctx }) => {
     const items = await prisma.dealWatchItem.findMany({
       where: { householdId: ctx.householdId },
       orderBy: { name: "asc" },
     });
-    return items.map((item) => ({ name: item.name, note: item.note }));
+    return items.map(toWatchDTO);
   }),
 
   watchSet: protectedProcedure
     .input(DealWatchSet)
     .mutation(async ({ input, ctx }) => {
       const householdId = ctx.householdId;
-      const saved: { name: string; note: string | null }[] = [];
+      const saved: WatchDTO[] = [];
       for (const item of input.items) {
         const name = item.name.trim();
-        // An omitted note keeps the stored one; null or "" clears it.
-        const note =
-          item.note === undefined ? undefined : item.note?.trim() || null;
+        const note = normaliseNote(item.note);
+        const update: { note?: string | null; active?: boolean } = {};
+        if (note !== undefined) update.note = note;
+        if (item.active !== undefined) update.active = item.active;
         const row = await prisma.dealWatchItem.upsert({
           where: { name_householdId: { name, householdId } },
-          create: { name, householdId, note: note ?? null },
-          update: note === undefined ? {} : { note },
+          create: {
+            name,
+            householdId,
+            note: note ?? null,
+            active: item.active ?? true,
+          },
+          update,
         });
-        saved.push({ name: row.name, note: row.note });
+        saved.push(toWatchDTO(row));
       }
       return { saved };
+    }),
+
+  watchUpdate: protectedProcedure
+    .input(DealWatchUpdate)
+    .mutation(async ({ input, ctx }) => {
+      const householdId = ctx.householdId;
+      const current = await prisma.dealWatchItem.findUnique({
+        where: { name_householdId: { name: input.name, householdId } },
+      });
+      if (!current) {
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message: `«${input.name}» står ikke i tilbudsvarslene`,
+        });
+      }
+
+      const data: { name?: string; note?: string | null; active?: boolean } =
+        {};
+      const note = normaliseNote(input.note);
+      if (note !== undefined) data.note = note;
+      if (input.active !== undefined) data.active = input.active;
+      if (input.newName && input.newName !== current.name) {
+        // Names are case-insensitive: "kaffe" → "Kaffe" is a respelling of
+        // the same item, anything else must not clash with another one.
+        if (!sameText(input.newName, current.name)) {
+          const clash = await prisma.dealWatchItem.findUnique({
+            where: { name_householdId: { name: input.newName, householdId } },
+            select: { id: true },
+          });
+          if (clash) {
+            throw new TRPCError({
+              code: "CONFLICT",
+              message: `«${input.newName}» står allerede i tilbudsvarslene`,
+            });
+          }
+        }
+        data.name = input.newName;
+      }
+
+      const row = await prisma.dealWatchItem.update({
+        where: { id: current.id },
+        data,
+      });
+      return toWatchDTO(row);
     }),
 
   watchRemove: protectedProcedure

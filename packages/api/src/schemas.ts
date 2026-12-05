@@ -229,12 +229,23 @@ export const DealWatchSet = z.object({
       z.object({
         name: z.string().trim().min(1).max(120),
         note: z.string().max(300).nullable().optional(),
+        // Omitted keeps the stored state; a new item starts active.
+        active: z.boolean().optional(),
       }),
     )
     .min(1)
     .max(100),
 });
 export type DealWatchSet = z.infer<typeof DealWatchSet>;
+
+/** Change one watched item: rename it, edit its note, pause or resume it. */
+export const DealWatchUpdate = z.object({
+  name: z.string().trim().min(1).max(120),
+  newName: z.string().trim().min(1).max(120).optional(),
+  note: z.string().max(300).nullable().optional(),
+  active: z.boolean().optional(),
+});
+export type DealWatchUpdate = z.infer<typeof DealWatchUpdate>;
 
 export const DealWatchRemove = z.object({
   names: z.array(z.string().min(1)).min(1).max(100),

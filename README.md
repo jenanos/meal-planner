@@ -56,7 +56,7 @@ This workspace is orchestrated by [Turborepo](https://turbo.build/repo), a high-
 - 📖 **Recipe catalog** – add recipes with meal categories, health/everyday scores, and structured ingredient lists.
 - 🧂 **Ingredient manager** – maintain an ingredient inventory and see which recipes depend on each item.
 - 🛒 **Shopping list** – build a checklist directly from the planned week, including custom extras that persist week-to-week.
-- 🏷️ **Store offers** – an assistant connected through the MCP server can put good offers from the stores' flyers on the shopping list, marked with store, price and period (see `apps/mcp-server/README.md`).
+- 🏷️ **Store offers** – an assistant connected through the MCP server can put good offers from the stores' flyers on the shopping list, marked with store, price and period (see `apps/mcp-server/README.md`). The products to watch are managed on the «Tilbudsvarsler» page (`/deals`), where each one can be paused with the eye and switched back on later.
 - 🔁 **Usage insights** – automatic `lastUsed` and `usageCount` updates keep planning suggestions fresh.
 
 ---
@@ -73,7 +73,7 @@ This workspace is orchestrated by [Turborepo](https://turbo.build/repo), a high-
 | **UI kit** | `packages/ui` | Reusable, Tailwind-based components consumed by the web app. |
 | **Config** | `packages/config-*` | Centralized TypeScript and ESLint configuration for the workspace. |
 
-Additional pages live under `apps/web/app`: planner (`/planner`), shopping list (`/shopping-list`), recipes (`/recipes`), ingredients (`/ingredients`), and a dashboard landing page (`/`).
+Additional pages live under `apps/web/app`: planner (`/planner`), shopping list (`/shopping-list`), recipes (`/recipes`), ingredients (`/ingredients`), deal watchlist (`/deals`), and a dashboard landing page (`/`).
 
 ---
 
