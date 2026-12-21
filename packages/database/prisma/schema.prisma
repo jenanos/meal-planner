@@ -58,13 +58,14 @@ enum ShoppingDisplayStyle {
   GRID
 }
 
-// How far ahead of today the shopping list reaches.
+// How far ahead of today the shopping list reaches. OWN_ITEMS leaves the
+// week plan out: the list then holds only own items.
 enum ShoppingHorizon {
   TODAY
   THREE_DAYS
   REST_OF_WEEK
-  SEVEN_DAYS
   FOURTEEN_DAYS
+  OWN_ITEMS
 }
 
 enum HouseholdRole {
@@ -311,7 +312,7 @@ model UserPreference {
   defaultDisplayStyle       ShoppingDisplayStyle @default(LIST)
   // First weekday shown in the week planner (0 = Monday).
   startDay                  Int                  @default(0)
-  shoppingHorizon           ShoppingHorizon      @default(SEVEN_DAYS)
+  shoppingHorizon           ShoppingHorizon      @default(FOURTEEN_DAYS)
   // Deprecated: replaced by shoppingHorizon. No longer read.
   includeNextWeek           Boolean              @default(false)
   showPantryWithIngredients Boolean              @default(false)

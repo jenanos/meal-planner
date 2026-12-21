@@ -59,7 +59,8 @@ export function registerSettingsTools(ctx: ToolContext) {
           ),
         shoppingHorizon: ShoppingHorizon.optional().describe(
           "Hvor langt frem handlelisten viser som standard, regnet fra i dag: " +
-            "today, three-days, rest-of-week (til og med søndag), seven-days eller fourteen-days.",
+            "today, three-days, rest-of-week (til og med søndag), fourteen-days, " +
+            "eller own-items (kun egne elementer, ingenting fra ukesplanen).",
         ),
         householdServings: z
           .number()

@@ -449,21 +449,27 @@ export default function ShoppingListPage() {
     return Array.from(map.values()).sort((a, b) => a.dateMs - b.dateMs);
   }, [rawItems, plannedDays]);
 
+  // "Kun egne" leaves the week plan out altogether.
+  const ownItemsOnly = !shoppingWindow.includesMeals;
+
   const hasPastDays = useMemo(
-    () => allDayOptions.some((option) => option.dateMs < shoppingWindow.todayMs),
-    [allDayOptions, shoppingWindow.todayMs],
+    () =>
+      !ownItemsOnly &&
+      allDayOptions.some((option) => option.dateMs < shoppingWindow.todayMs),
+    [allDayOptions, ownItemsOnly, shoppingWindow.todayMs],
   );
 
   // The days the list can cover: from today (or from Monday when earlier days
   // are shown) through the end of the horizon.
   const occurrenceOptions = useMemo(() => {
+    if (ownItemsOnly) return [];
     const startMs = showPastDays
       ? shoppingWindow.weekStartMs
       : shoppingWindow.todayMs;
     return allDayOptions.filter(
       (option) => option.dateMs >= startMs && option.dateMs <= shoppingWindow.endMs,
     );
-  }, [allDayOptions, showPastDays, shoppingWindow]);
+  }, [allDayOptions, ownItemsOnly, showPastDays, shoppingWindow]);
 
   const visibleDayKeySet = useMemo(() => {
     const hidden = new Set(hiddenDayKeys);
@@ -901,6 +907,10 @@ export default function ShoppingListPage() {
     nothingPlanned &&
     viewMode === "by-category" &&
     categorizedExtras.length > 0;
+
+  // With own items only there is no week plan to show, so the meal section
+  // is left out unless it holds categorised own items.
+  const showMealSection = !ownItemsOnly || showCategorizedExtrasOnly;
 
   const categorySections = buildCategorySections(displayedItems, categorizedExtras);
 
@@ -1398,6 +1408,7 @@ export default function ShoppingListPage() {
             onRemove={(name) => void removeExtra(name)}
           />
           {compact &&
+            showMealSection &&
             uncheckedExtras.length === 0 &&
             checkedExtras.length === 0 ? null : (
           <section
@@ -1562,6 +1573,7 @@ export default function ShoppingListPage() {
             )}
           </section>
           )}
+          {showMealSection ? (
           <section
             className={
               compact
@@ -1625,6 +1637,7 @@ export default function ShoppingListPage() {
               />
             )}
           </section>
+          ) : null}
           {freezerItems.length > 0 && !nothingPlanned
             ? renderSecondarySection({
               title: "Har i fryseren",

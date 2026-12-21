@@ -90,7 +90,13 @@ export function readShoppingSession(): ShoppingSessionState | null {
       return null;
     }
 
-    if (!isShoppingHorizon(parsed.horizon)) {
+    // "seven-days" was replaced by "own-items"; a trip saved with it keeps
+    // a window covering the same days.
+    const horizon: unknown =
+      parsed.horizon === ("seven-days" as string)
+        ? "fourteen-days"
+        : parsed.horizon;
+    if (!isShoppingHorizon(horizon)) {
       clearStorage();
       return null;
     }
@@ -98,7 +104,7 @@ export function readShoppingSession(): ShoppingSessionState | null {
     return {
       viewMode: parsed.viewMode,
       displayStyle: parsed.displayStyle,
-      horizon: parsed.horizon,
+      horizon,
       showPantryWithIngredients: Boolean(parsed.showPantryWithIngredients),
       hiddenDayKeys: sanitizeDayKeys(parsed.hiddenDayKeys),
       selectedStoreId:

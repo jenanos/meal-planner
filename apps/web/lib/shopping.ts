@@ -39,24 +39,25 @@ export const STANDARD_STORE_CATEGORY_ORDER: IngredientCategory[] = [
   "ANNET",
 ];
 
-// How far ahead of today the shopping list reaches.
+// How far ahead of today the shopping list reaches. "own-items" reaches no
+// days at all: the list then holds only own items, none from the week plan.
 export const SHOPPING_HORIZONS = [
   "today",
   "three-days",
   "rest-of-week",
-  "seven-days",
   "fourteen-days",
+  "own-items",
 ] as const;
 export type ShoppingHorizon = (typeof SHOPPING_HORIZONS)[number];
 
-export const DEFAULT_SHOPPING_HORIZON: ShoppingHorizon = "seven-days";
+export const DEFAULT_SHOPPING_HORIZON: ShoppingHorizon = "fourteen-days";
 
 export const SHOPPING_HORIZON_LABELS: Record<ShoppingHorizon, string> = {
   today: "I dag",
   "three-days": "3 dager",
   "rest-of-week": "Ut uken",
-  "seven-days": "7 dager",
   "fourteen-days": "14 dager",
+  "own-items": "Kun egne",
 };
 
 export function isShoppingHorizon(value: unknown): value is ShoppingHorizon {
