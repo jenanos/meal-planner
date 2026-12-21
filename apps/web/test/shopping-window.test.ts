@@ -47,15 +47,21 @@ describe("resolveShoppingWindow", () => {
     expect(three.endMs).toBe(saturday + 2 * DAY);
     expect(three.lookaheadWeeks).toBe(1);
 
-    const seven = resolveShoppingWindow(saturday, "seven-days");
-    expect(seven.endMs).toBe(utc("2026-11-20"));
-    expect(seven.lookaheadWeeks).toBe(1);
   });
 
-  it("stays within the week when seven days start on a Monday", () => {
-    const window = resolveShoppingWindow(utc("2026-11-09"), "seven-days");
-    expect(window.endMs).toBe(utc("2026-11-15"));
+  it("stays within the week when three days start on a Monday", () => {
+    const window = resolveShoppingWindow(utc("2026-11-09"), "three-days");
+    expect(window.endMs).toBe(utc("2026-11-11"));
     expect(window.lookaheadWeeks).toBe(0);
+  });
+
+  it("leaves the week plan out for own items only", () => {
+    const window = resolveShoppingWindow(saturday, "own-items");
+    expect(window.includesMeals).toBe(false);
+    expect(window.lookaheadWeeks).toBe(0);
+    expect(resolveShoppingWindow(saturday, "fourteen-days").includesMeals).toBe(
+      true,
+    );
   });
 
   it("reaches two weeks ahead for fourteen days from mid-week", () => {

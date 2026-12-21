@@ -201,13 +201,13 @@ const HORIZON_CLIENT_TO_DB = {
   today: "TODAY",
   "three-days": "THREE_DAYS",
   "rest-of-week": "REST_OF_WEEK",
-  "seven-days": "SEVEN_DAYS",
   "fourteen-days": "FOURTEEN_DAYS",
+  "own-items": "OWN_ITEMS",
 } as const;
 
 type ClientShoppingHorizon = keyof typeof HORIZON_CLIENT_TO_DB;
 
-const DEFAULT_SHOPPING_HORIZON: ClientShoppingHorizon = "seven-days";
+const DEFAULT_SHOPPING_HORIZON: ClientShoppingHorizon = "fourteen-days";
 
 function toClientShoppingHorizon(
   horizon: string | null | undefined,

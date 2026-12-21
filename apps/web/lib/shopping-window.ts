@@ -22,6 +22,11 @@ export type ShoppingWindow = {
   endMs: number;
   /** Weeks after the current one the window reaches into. */
   lookaheadWeeks: number;
+  /**
+   * False when the list holds only own items: no planned day is in the
+   * window, however the week plan looks.
+   */
+  includesMeals: boolean;
 };
 
 export function resolveShoppingWindow(
@@ -32,16 +37,15 @@ export function resolveShoppingWindow(
   const weekStartMs = new Date(weekStartISO).getTime();
   const todayIndex = Math.round((todayMs - weekStartMs) / MS_PER_DAY);
 
+  const includesMeals = horizon !== "own-items";
   const daysAhead =
-    horizon === "today"
-      ? 0
-      : horizon === "three-days"
-        ? 2
-        : horizon === "rest-of-week"
-          ? 6 - todayIndex
-          : horizon === "fourteen-days"
-            ? 13
-            : 6;
+    horizon === "three-days"
+      ? 2
+      : horizon === "rest-of-week"
+        ? 6 - todayIndex
+        : horizon === "fourteen-days"
+          ? 13
+          : 0;
 
   return {
     todayMs,
@@ -49,6 +53,7 @@ export function resolveShoppingWindow(
     weekStartMs,
     endMs: todayMs + daysAhead * MS_PER_DAY,
     lookaheadWeeks: Math.floor((todayIndex + daysAhead) / 7),
+    includesMeals,
   };
 }
 

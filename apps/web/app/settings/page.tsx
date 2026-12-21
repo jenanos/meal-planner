@@ -404,7 +404,9 @@ export default function SettingsPage() {
           </div>
           <p className="text-xs text-muted-foreground">
             Handlelisten starter alltid på dagens dato og viser så langt frem
-            som dette. Du kan endre det for én handletur på selve handlelisten.
+            som dette. «Kun egne» viser bare egne elementer, uten noe fra
+            ukesplanen. Du kan endre det for én handletur på selve
+            handlelisten.
           </p>
         </div>
 

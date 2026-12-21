@@ -41,7 +41,7 @@ test("the shopping list starts today and follows the horizon", async ({
   await fillPlan(page);
   await page.goto("/shopping-list");
 
-  await page.getByRole("radio", { name: "7 dager" }).click();
+  await page.getByRole("radio", { name: "14 dager" }).click();
   await expect(dayChips(page).first()).toHaveText("I dag");
   expect(await dayChips(page).count()).toBeGreaterThan(1);
 
@@ -49,7 +49,7 @@ test("the shopping list starts today and follows the horizon", async ({
   await expect(dayChips(page)).toHaveCount(1);
 
   // Tapping a day off takes its items out of the list.
-  await page.getByRole("radio", { name: "7 dager" }).click();
+  await page.getByRole("radio", { name: "14 dager" }).click();
   await expect(checkboxes(page).first()).toBeVisible();
   const before = await checkboxes(page).count();
   const secondDay = dayChips(page).nth(1);
@@ -58,6 +58,11 @@ test("the shopping list starts today and follows the horizon", async ({
   expect(await checkboxes(page).count()).toBeLessThan(before);
   await secondDay.click();
   await expect(checkboxes(page)).toHaveCount(before);
+
+  // Own items only: nothing from the week plan, so no days to choose.
+  await page.getByRole("radio", { name: "Kun egne" }).click();
+  await expect(dayChips(page)).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Ukesplan" })).toHaveCount(0);
 });
 
 test("a check mark survives a reload and waits for the network", async ({
@@ -66,7 +71,7 @@ test("a check mark survives a reload and waits for the network", async ({
 }) => {
   await fillPlan(page);
   await page.goto("/shopping-list");
-  await page.getByRole("radio", { name: "7 dager" }).click();
+  await page.getByRole("radio", { name: "14 dager" }).click();
 
   const unchecked = page.locator("input[type=checkbox]:not(:checked)");
   const firstLabel = await unchecked.first().getAttribute("aria-label");

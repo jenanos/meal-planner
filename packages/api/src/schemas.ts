@@ -29,13 +29,14 @@ export const ShoppingDisplayStyle = z.enum(["list", "grid"]);
 export type ShoppingDisplayStyle = z.infer<typeof ShoppingDisplayStyle>;
 
 // How far ahead of today the shopping list reaches. "rest-of-week" runs
-// through Sunday; the others count days including today.
+// through Sunday; the day counts include today. "own-items" leaves the week
+// plan out and shows only own items.
 export const ShoppingHorizon = z.enum([
   "today",
   "three-days",
   "rest-of-week",
-  "seven-days",
   "fourteen-days",
+  "own-items",
 ]);
 export type ShoppingHorizon = z.infer<typeof ShoppingHorizon>;
 
